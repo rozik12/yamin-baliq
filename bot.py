@@ -14,13 +14,14 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BufferedInputFile, CallbackQuery, FSInputFile, InlineKeyboardButton, LabeledPrice, PreCheckoutQuery, Message, ReplyKeyboardRemove
+from aiogram.types import BufferedInputFile, CallbackQuery, FSInputFile, InlineKeyboardButton, LabeledPrice, MenuButtonWebApp, PreCheckoutQuery, Message, ReplyKeyboardRemove, WebAppInfo
 from aiogram.utils.keyboard import InlineKeyboardBuilder, ReplyKeyboardBuilder
 from dotenv import load_dotenv
 
 BASE = Path(__file__).parent
 load_dotenv(BASE / ".env")
 TOKEN = os.environ["BOT_TOKEN"]
+WEBAPP_URL = os.environ.get("WEBAPP_URL", "").rstrip("/")  # адрес Mini App (webapp.py); пусто — бот работает как раньше
 ADMINS = {int(x) for x in os.environ.get("ADMIN_CHAT_ID", "0").replace(";", ",").split(",") if x.strip().lstrip("-").isdigit() and int(x) != 0}
 PAY_TOKEN = os.environ.get("PAYMENT_PROVIDER_TOKEN", "")
 AUTO_ACCEPT = os.environ.get("AUTO_ACCEPT", "") == "1"
@@ -296,11 +297,13 @@ def main_kb(uid):
         for text in (ADMIN_BTN, SETTINGS_BTN, STATS_BTN, REPORT_BTN, STOP_BTN, PAUSE_BTN, EXPORT_BTN, CLIENT_MODE_BTN):
             b.button(text=text)
         return b.adjust(2).as_markup(resize_keyboard=True)
+    if WEBAPP_URL:
+        b.button(text={"ru": "🛍 Открыть приложение", "uz": "🛍 Ilovani ochish", "en": "🛍 Open app"}[lang_of(uid)], web_app=WebAppInfo(url=WEBAPP_URL))
     for k in ("b_menu", "b_cart", "b_hist", "b_book", "b_info", "b_lang"):
         b.button(text=t(uid, k))
     if is_admin(uid):
         b.button(text=ADMIN_MODE_BTN)
-    return b.adjust(2).as_markup(resize_keyboard=True)
+    return b.adjust(*([1] if WEBAPP_URL else []), 2).as_markup(resize_keyboard=True)
 
 
 def contact_kb(uid):
@@ -1614,6 +1617,14 @@ async def main():
     bot = Bot(TOKEN, session=AiohttpSession(proxy=proxy) if proxy else None)
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(router)
+    if WEBAPP_URL:
+        import sys
+        import webapp
+        await webapp.start(sys.modules[__name__], bot, TOKEN, int(os.environ.get("PORT", "8080")))
+        try:
+            await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="🛍 Menu", web_app=WebAppInfo(url=WEBAPP_URL)))
+        except Exception:
+            logging.exception("menu button failed")
     poller = asyncio.create_task(yandex_poller(bot))
     expirer = asyncio.create_task(expire_loop(bot))
     for a in all_admins():

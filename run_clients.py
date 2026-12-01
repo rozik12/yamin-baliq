@@ -33,6 +33,9 @@ def specs(env=None):
         for k in PER_CLIENT:
             if env.get(prefix + k):
                 e[k] = env[prefix + k]
+        for k in ("WEBAPP_URL", "PORT"):  # Mini App клиента: свой публичный адрес и порт
+            if env.get(prefix + k):
+                e[k] = env[prefix + k]
         out.append((client, e))
     if env.get("AICALL_TG_SESSION") or env.get("AICALL_PHONE"):
         # Голосовой ИИ-аккаунт: ему не передаём ничего от ресторанных ботов, берём только AICALL_*.

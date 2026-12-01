@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Menu</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--red:#d7282f;--red2:#b81d24;--gold:#ffc72c;--bg:#f4f4f6;--card:#fff;--tx:#1b1b1f;--mut:#80808a;--line:#ececf0}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.35 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;padding-bottom:84px}
+header{background:var(--red);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5}
+header img{width:44px;height:44px;border-radius:50%;object-fit:cover;background:#fff}
+header b{font-size:18px}header small{display:block;opacity:.85;font-size:12px}
+.banner{margin:12px 16px;border-radius:16px;overflow:hidden;background:linear-gradient(120deg,var(--red),#7a0f14);color:#fff;padding:16px}
+.banner b{font-size:20px;color:var(--gold)}
+.chips{display:flex;gap:8px;overflow:auto;padding:4px 16px 8px}.chip{white-space:nowrap;background:#fff;border-radius:20px;padding:8px 14px;border:1px solid var(--line)}
+.chip.on{background:var(--red);color:#fff;border-color:var(--red)}
+h2{margin:14px 16px 8px;font-size:20px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0 16px}
+.item{background:var(--card);border-radius:16px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.item img{width:100%;aspect-ratio:1/1;object-fit:cover;background:#eee}
+.item .b{padding:10px;display:flex;flex-direction:column;gap:4px;flex:1}
+.item .n{font-weight:600}.item .d{color:var(--mut);font-size:12px;flex:1}
+.price{font-weight:700}
+.heart{position:absolute;top:8px;right:8px;width:34px;height:34px;border-radius:50%;background:#fff;border:0;font-size:18px;line-height:34px;padding:0}
+.btn{background:var(--red);color:#fff;border:0;border-radius:12px;padding:10px 14px;font-size:15px;font-weight:600;width:100%}
+.btn.sec{background:#fff;color:var(--red);border:1px solid var(--red)}
+.btn[disabled]{opacity:.5}
+.qty{display:flex;align-items:center;justify-content:space-between;background:var(--bg);border-radius:12px}
+.qty button{width:40px;height:38px;border:0;background:none;font-size:22px;color:var(--red)}
+.box{background:#fff;border-radius:16px;margin:12px 16px;padding:14px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+input,textarea,select{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;font:inherit;background:#fff;margin:4px 0}
+.seg{display:flex;gap:8px;margin:6px 0}.seg button{flex:1;padding:10px;border-radius:12px;border:1px solid var(--line);background:#fff;font:inherit}
+.seg button.on{background:var(--red);color:#fff;border-color:var(--red)}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{flex:1;border:0;background:none;padding:8px 0;color:var(--mut);font:inherit;font-size:11px}
+nav button span{display:block;font-size:22px}nav button.on{color:var(--red)}
+.badge{position:absolute;margin:-4px 0 0 8px;background:var(--gold);color:#000;border-radius:10px;font-size:11px;padding:1px 6px;font-weight:700}
+.mut{color:var(--mut);font-size:13px}.menuitem{display:flex;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line)}
+.st{font-size:12px;padding:3px 8px;border-radius:10px;background:#eee}.st.done{background:#d9f5df}.st.no{background:#fde0e0}
+.stars button{background:none;border:0;font-size:30px;color:#ccc;padding:0 4px}.stars button.on{color:var(--gold)}
+.photos{display:grid;grid-template-columns:1fr 1fr;gap:8px}.photos img{width:100%;border-radius:12px;aspect-ratio:1/1;object-fit:cover}
+.toast{position:fixed;left:16px;right:16px;bottom:96px;background:#222;color:#fff;border-radius:12px;padding:12px;text-align:center;z-index:20}
+</style></head><body>
+<header><img id="logo" alt=""><div><b id="hn"></b><small id="hs"></small></div></header>
+<div id="app"></div>
+<nav id="nav"></nav>
+<script>
+const tg=window.Telegram&&Telegram.WebApp;if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#d7282f')}catch(e){}}
+const T={
+ ru:{home:'Главная',cart:'Корзина',orders:'Заказы',profile:'Профиль',add:'В корзину',empty:'Корзина пуста',total:'Итого',fee:'Доставка',delivery:'Доставка',pickup:'Самовывоз',address:'Адрес доставки',myloc:'📍 Моё местоположение',phone:'Телефон',comment:'Комментарий к заказу',pay:'Оплата',cash:'💵 Наличными',card:'💳 Картой при получении',order:'Оформить заказ',sent:'Заказ принят! Следите за статусом в чате с ботом.',menu:'Меню',fav:'Избранное',contacts:'Контакты',about:'О нас',dp:'Доставка и оплата',review:'Оставить отзыв',gallery:'Галерея',lang:'Язык',noorders:'Заказов пока нет',send:'Отправить',thanks:'Спасибо за отзыв!',closed:'Сейчас заказы не принимаются',stop:'Нет в наличии',min:'Минимальный заказ',err:'Ошибка. Попробуйте ещё раз',needphone:'Укажите телефон',needaddr:'Укажите адрес или местоположение',som:'сум',writeReview:'Ваш отзыв',nofav:'Пока пусто',hours:'Часы работы',addr:'Адрес',all:'Всё меню',
+  st:{new:'Новый',awaiting:'Ждёт оплаты',verify:'Проверка',accepted:'Принят',cooking:'Готовится',ready:'Готов',dispatched:'Ищем курьера',delivering:'Едет к вам',done:'Выполнен',cancelled:'Отменён',rejected:'Отклонён',expired:'Истёк'}},
+ uz:{home:'Bosh sahifa',cart:'Savat',orders:'Buyurtmalar',profile:'Profil',add:'Savatga',empty:"Savat bo'sh",total:'Jami',fee:'Yetkazish',delivery:'Yetkazib berish',pickup:'Olib ketish',address:'Yetkazish manzili',myloc:'📍 Joylashuvim',phone:'Telefon',comment:'Buyurtmaga izoh',pay:"To'lov",cash:'💵 Naqd pul',card:'💳 Qabul qilganda karta bilan',order:'Buyurtma berish',sent:"Buyurtma qabul qilindi! Holatni bot chatida kuzating.",menu:'Menyu',fav:'Sevimlilar',contacts:'Aloqa',about:'Biz haqimizda',dp:"Yetkazish va to'lov",review:'Fikr qoldirish',gallery:'Galereya',lang:'Til',noorders:"Hozircha buyurtma yo'q",send:'Yuborish',thanks:'Fikringiz uchun rahmat!',closed:'Hozir buyurtma qabul qilinmaydi',stop:"Mavjud emas",min:'Minimal buyurtma',err:"Xatolik. Qayta urinib ko'ring",needphone:'Telefonni kiriting',needaddr:'Manzil yoki joylashuvni kiriting',som:"so'm",writeReview:'Fikringiz',nofav:"Hozircha bo'sh",hours:'Ish vaqti',addr:'Manzil',all:'Barcha menyu',
+  st:{new:'Yangi',awaiting:"To'lov kutilmoqda",verify:'Tekshirilmoqda',accepted:'Qabul qilindi',cooking:'Tayyorlanmoqda',ready:'Tayyor',dispatched:'Kuryer qidirilmoqda',delivering:"Yo'lda",done:'Bajarildi',cancelled:'Bekor qilindi',rejected:'Rad etildi',expired:'Muddati tugadi'}},
+ en:{home:'Home',cart:'Cart',orders:'Orders',profile:'Profile',add:'Add',empty:'Your cart is empty',total:'Total',fee:'Delivery',delivery:'Delivery',pickup:'Pickup',address:'Delivery address',myloc:'📍 My location',phone:'Phone',comment:'Order comment',pay:'Payment',cash:'💵 Cash',card:'💳 Card on receipt',order:'Place order',sent:'Order placed! Track it in the bot chat.',menu:'Menu',fav:'Favorites',contacts:'Contacts',about:'About us',dp:'Delivery & payment',review:'Leave a review',gallery:'Gallery',lang:'Language',noorders:'No orders yet',send:'Send',thanks:'Thanks for your review!',closed:'Orders are paused right now',stop:'Unavailable',min:'Minimum order',err:'Error. Please try again',needphone:'Enter your phone',needaddr:'Enter an address or share location',som:'UZS',writeReview:'Your review',nofav:'Nothing yet',hours:'Opening hours',addr:'Address',all:'Full menu',
+  st:{new:'New',awaiting:'Awaiting payment',verify:'Verifying',accepted:'Accepted',cooking:'Cooking',ready:'Ready',dispatched:'Finding courier',delivering:'On the way',done:'Done',cancelled:'Cancelled',rejected:'Rejected',expired:'Expired'}}};
+const S={tab:'home',cat:'',data:null,lang:'uz',cart:JSON.parse(localStorage.cart||'{}'),fav:JSON.parse(localStorage.fav||'[]'),kind:'delivery',pay:'pay_cash',phone:localStorage.phone||'',addr:localStorage.addr||'',note:'',lat:null,lon:null,orders:[],rating:0,sub:''};
+const $=s=>document.querySelector(s),L=k=>T[S.lang][k]||k,esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money=n=>String(n).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+' '+L('som');
+const H=()=>({'X-Init-Data':tg?tg.initData:'','Content-Type':'application/json'});
+async function api(p,b){const r=await fetch(p,b?{method:'POST',headers:H(),body:JSON.stringify(b)}:{headers:H()});const j=await r.json().catch(()=>({}));if(!r.ok)throw j;return j}
+function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2600)}
+const save=()=>{localStorage.cart=JSON.stringify(S.cart);localStorage.fav=JSON.stringify(S.fav);localStorage.phone=S.phone;localStorage.addr=S.addr};
+const items=()=>S.data.cats.flatMap(c=>c.items.map(i=>({...i,cat:c.id})));
+const byId=id=>items().find(i=>i.id===id);
+const nm=o=>o[S.lang]||o.ru||'';
+const count=()=>Object.values(S.cart).reduce((a,b)=>a+b,0);
+const sum=()=>Object.entries(S.cart).reduce((a,[k,q])=>a+(byId(k)?byId(k).price*q:0),0);
+const fee=()=>{const i=S.data.info;return S.kind==='delivery'&&sum()<(i.free_delivery_from||0)?(i.delivery_fee||0):0};
+function setQ(id,d){const q=(S.cart[id]||0)+d;if(q<=0)delete S.cart[id];else S.cart[id]=Math.min(q,50);save();render()}
+function card(i){const q=S.cart[i.id]||0;return `<div class="item">${i.photo?`<img loading="lazy" src="${i.photo}">`:''}<button class="heart" onclick="fav('${i.id}')">${S.fav.includes(i.id)?'❤️':'🤍'}</button><div class="b"><div class="n">${esc(nm(i.name))}</div><div class="d">${esc(nm(i.desc||{}))}</div><div class="price">${money(i.price)}</div>${i.stop?`<div class="mut">${L('stop')}</div>`:q?`<div class="qty"><button onclick="setQ('${i.id}',-1)">−</button><b>${q}</b><button onclick="setQ('${i.id}',1)">+</button></div>`:`<button class="btn" onclick="setQ('${i.id}',1)">${L('add')}</button>`}</div></div>`}
+function fav(id){S.fav=S.fav.includes(id)?S.fav.filter(x=>x!==id):[...S.fav,id];save();render()}
+function home(){const d=S.data,i=d.info;let h=`<div class="banner"><b>${esc(i.name)} ${esc(i.emoji||'')}</b><div>${esc(nm(i.banner||{ru:'Вкусно. Горячо. Быстро!',uz:'Mazali. Issiq. Tez!',en:'Tasty. Hot. Fast!'}))}</div></div>`;
+ if(d.cats.length>1)h+=`<div class="chips">${d.cats.map(c=>`<div class="chip ${S.cat===c.id?'on':''}" onclick="S.cat='${c.id}';render()">${esc(nm(c.name))}</div>`).join('')}</div>`;
+ d.cats.filter(c=>d.cats.length<2||!S.cat||S.cat===c.id).forEach(c=>{h+=`<h2>${esc(nm(c.name))}</h2><div class="grid">${c.items.map(i=>card(i)).join('')}</div>`});return h}
+function cartView(){if(!count())return `<div class="box mut" style="text-align:center">${L('empty')}</div>`;const i=S.data.info;
+ let h=`<div class="box">${Object.entries(S.cart).map(([k,q])=>{const it=byId(k);return it?`<div class="row"><div>${esc(nm(it.name))}<div class="mut">${money(it.price)}</div></div><div class="qty" style="width:120px"><button onclick="setQ('${k}',-1)">−</button><b>${q}</b><button onclick="setQ('${k}',1)">+</button></div></div>`:''}).join('')}</div>`;
+ h+=`<div class="box"><div class="seg"><button class="${S.kind==='delivery'?'on':''}" onclick="S.kind='delivery';render()">🚚 ${L('delivery')}</button><button class="${S.kind==='pickup'?'on':''}" onclick="S.kind='pickup';render()">🏃 ${L('pickup')}</button></div>
+ ${S.kind==='delivery'?`<textarea id="addr" rows="2" placeholder="${L('address')}" oninput="S.addr=this.value;save()">${esc(S.addr)}</textarea><button class="btn sec" onclick="loc()">${S.lat?'✅ ':''}${L('myloc')}</button>`:`<div class="mut">📍 ${esc(nm(i.address||{}))}</div>`}
+ <input id="phone" type="tel" inputmode="tel" placeholder="${L('phone')} +998..." value="${esc(S.phone)}" oninput="S.phone=this.value;save()">
+ <textarea id="note" rows="2" placeholder="${L('comment')}" oninput="S.note=this.value">${esc(S.note)}</textarea>
+ <div class="mut" style="margin-top:6px">${L('pay')}</div><div class="seg">${i.payments.map(p=>`<button class="${S.pay===p?'on':''}" onclick="S.pay='${p}';render()">${L(p==='pay_cash'?'cash':'card')}</button>`).join('')}</div></div>
+ <div class="box">${fee()?`<div class="row"><span>${L('fee')}</span><b>${money(fee())}</b></div>`:''}<div class="row"><span>${L('total')}</span><b style="font-size:20px">${money(sum()+fee())}</b></div></div>
+ <div style="padding:0 16px"><button class="btn" id="go" onclick="place()">${L('order')}</button></div>`;return h}
+function loc(){if(!navigator.geolocation){toast(L('err'));return}navigator.geolocation.getCurrentPosition(p=>{S.lat=p.coords.latitude;S.lon=p.coords.longitude;render()},()=>toast(L('err')),{enableHighAccuracy:true,timeout:10000})}
+async function place(){const i=S.data.info;if(i.paused)return toast(L('closed'));if(!S.phone||S.phone.replace(/\D/g,'').length<9)return toast(L('needphone'));
+ if(S.kind==='delivery'&&S.addr.trim().length<3&&!S.lat)return toast(L('needaddr'));if(sum()<(i.min_order||0))return toast(L('min')+': '+money(i.min_order));
+ $('#go').disabled=true;try{await api('/api/order',{items:S.cart,kind:S.kind,address:S.addr,lat:S.lat,lon:S.lon,phone:S.phone,comment:S.note,pay:S.pay});S.cart={};S.note='';save();toast(L('sent'));if(tg&&tg.HapticFeedback)tg.HapticFeedback.notificationOccurred('success');S.tab='orders';await loadOrders();render()}
+ catch(e){const m={closed:'closed',phone:'needphone',address:'needaddr',min:'min'}[e.error];toast(L(m||'err'));const g=$('#go');if(g)g.disabled=false}}
+async function loadOrders(){try{S.orders=(await api('/api/orders')).orders}catch(e){}}
+function ordersView(){if(!S.orders.length)return `<div class="box mut" style="text-align:center">${L('noorders')}</div>`;return S.orders.map(o=>{const its=Object.entries(o.items||{}).map(([k,q])=>byId(k)?`${esc(nm(byId(k).name))} × ${q}`:'').filter(Boolean).join(', ');const st=o.status;return `<div class="box"><div class="row"><b>№${o.id}</b><span class="st ${st==='done'?'done':(['cancelled','rejected','expired'].includes(st)?'no':'')}">${esc(T[S.lang].st[st]||st)}</span></div><div class="mut">${esc(its)}</div><div class="row"><span class="mut">${esc((o.created||'').slice(0,16))}</span><b>${money(o.total)}</b></div></div>`}).join('')}
+function profile(){const i=S.data.info;if(S.sub==='fav')return back()+`<div class="grid">${S.fav.map(id=>byId(id)).filter(Boolean).map(card).join('')||`<div class="mut" style="padding:16px">${L('nofav')}</div>`}</div>`;
+ if(S.sub==='menu')return back()+S.data.cats.map(c=>`<div class="box"><b>${esc(nm(c.name))}</b>${c.items.map(it=>`<div class="row"><span>${esc(nm(it.name))}</span><b>${money(it.price)}</b></div>`).join('')}</div>`).join('');
+ if(S.sub==='contacts')return back()+`<div class="box"><div class="row"><span>📞 ${L('phone')}</span><b>${esc(i.phone)}</b></div><div class="row"><span>📍 ${L('addr')}</span><b style="text-align:right">${esc(nm(i.address||{}))}</b></div><div class="row"><span>🕒 ${L('hours')}</span><b>${esc(nm(i.hours||{}))}</b></div></div>`;
+ if(S.sub==='about')return back()+`<div class="box"><b>${esc(i.name)}</b><p>${esc(nm(i.about||{ru:'Хрустящая курица, лаваш, донер и крылышки. Готовим свежее и доставляем горячим.',uz:"Qarsildoq tovuq, lavash, doner va qanotchalar. Yangi tayyorlab, issiq yetkazamiz.",en:'Crispy chicken, lavash, doner and wings. Fresh and delivered hot.'}))}</p></div>`;
+ if(S.sub==='dp')return back()+`<div class="box"><div class="row"><span>🚚 ${L('fee')}</span><b>${i.delivery_fee?money(i.delivery_fee):'0'}</b></div>${i.free_delivery_from?`<div class="row"><span>🎁</span><b>${money(i.free_delivery_from)}+</b></div>`:''}<div class="row"><span>${L('pay')}</span><b>${L('cash')} · ${L('card')}</b></div></div>`;
+ if(S.sub==='gallery')return back()+`<div class="box photos">${items().filter(x=>x.photo).map(x=>`<img src="${x.photo}">`).join('')}</div>`;
+ if(S.sub==='review')return back()+`<div class="box"><div class="stars">${[1,2,3,4,5].map(n=>`<button class="${S.rating>=n?'on':''}" onclick="S.rating=${n};render()">★</button>`).join('')}</div><textarea id="rv" rows="4" placeholder="${L('writeReview')}"></textarea><button class="btn" onclick="sendReview()">${L('send')}</button></div>`;
+ if(S.sub==='lang')return back()+`<div class="box">${['uz','ru','en'].map(l=>`<div class="menuitem" onclick="setLang('${l}')"><span>${{uz:"🇺🇿 O'zbekcha",ru:'🇷🇺 Русский',en:'🇬🇧 English'}[l]}</span><span>${S.lang===l?'✓':''}</span></div>`).join('')}</div>`;
+ const m=[['fav','❤️',L('fav')],['menu','🍽',L('menu')],['contacts','📞',L('contacts')],['gallery','🖼',L('gallery')],['about','ℹ️',L('about')],['dp','🚚',L('dp')],['review','⭐',L('review')],['lang','🌐',L('lang')]];
+ return `<div class="box">${m.map(([k,e,t])=>`<div class="menuitem" onclick="S.sub='${k}';render()"><span>${e} ${t}</span><span>›</span></div>`).join('')}</div>`}
+const back=()=>`<div style="padding:12px 16px"><button class="btn sec" style="width:auto" onclick="S.sub='';render()">‹</button></div>`;
+async function sendReview(){const t=($('#rv')||{}).value||'';try{await api('/api/review',{text:t,rating:S.rating||null});toast(L('thanks'));S.sub='';S.rating=0;render()}catch(e){toast(L('err'))}}
+async function setLang(l){S.lang=l;try{await api('/api/lang',{lang:l})}catch(e){}S.sub='';render()}
+function render(){if(!S.data)return;const i=S.data.info;$('#hn').textContent=i.name;$('#hs').textContent=nm(i.hours||{});document.title=i.name;
+ const tabs=[['home','🏠',L('home')],['cart','🛒',L('cart')],['orders','🧾',L('orders')],['profile','👤',L('profile')]];
+ $('#nav').innerHTML=tabs.map(([k,e,t])=>`<button class="${S.tab===k?'on':''}" onclick="go('${k}')"><span>${e}${k==='cart'&&count()?`<i class="badge">${count()}</i>`:''}</span>${t}</button>`).join('');
+ const a=$('#app');const keep=document.activeElement&&document.activeElement.id;a.innerHTML=S.tab==='home'?home():S.tab==='cart'?cartView():S.tab==='orders'?ordersView():profile();
+ if(keep&&$('#'+keep)){const e=$('#'+keep);e.focus();try{e.setSelectionRange(e.value.length,e.value.length)}catch(x){}}}
+async function go(t){S.tab=t;S.sub='';if(t==='orders')await loadOrders();render();window.scrollTo(0,0)}
+(async()=>{try{S.data=await api('/api/menu');S.lang=S.data.lang;$('#logo').src=S.data.logo;S.cart=Object.fromEntries(Object.entries(S.cart).filter(([k])=>byId(k)));if(S.data.info.payments[0])S.pay=S.data.info.payments[0];render()}
+ catch(e){$('#app').innerHTML='<div class="box mut" style="text-align:center">Открывайте через бота в Telegram / Telegram orqali oching</div>'}})();
+</script></body></html>
