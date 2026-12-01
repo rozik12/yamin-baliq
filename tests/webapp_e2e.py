@@ -34,6 +34,13 @@ async def main():
         assert j["total"] == 25000 * 3
         sent = [a.args[0] for a in bot.send_message.call_args_list]; assert 111 in sent and 555 in sent, sent
         r = await c.get("/api/orders", headers=H); o = (await r.json())["orders"]; assert o[0]["id"] == j["id"] and o[0]["items"] == {"doner": 2, "lavash": 1}
+        pr = await c.post("/api/promo", headers=H, json={"code": "nope"}); assert pr.status == 404
+        m.db.execute("INSERT OR REPLACE INTO promos(code,percent) VALUES('PZ10',10)"); m.db.commit()
+        pr = await c.post("/api/promo", headers=H, json={"code": "pz10"}); assert (await pr.json())["percent"] == 10
+        r = await c.post("/api/order", headers=H, json={**base, "promo": "PZ10"}); j2 = await r.json(); assert j2["total"] == 67500, j2
+        for _ in range(3):
+            r = await c.post("/api/order", headers=H, json=base)
+        assert r.status == 429  # не больше 3 заказов за 5 минут
         r = await c.post("/api/review", headers=H, json={"text": "Вкусно", "rating": 5}); assert r.status == 200
         r = await c.post("/api/lang", headers=H, json={"lang": "uz"}); assert m.lang_of(555) == "uz"
         print("ALL OK")

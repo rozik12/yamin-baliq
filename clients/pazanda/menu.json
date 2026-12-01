@@ -19,15 +19,20 @@
   "payment_methods": [
    "pay_cash",
    "pay_card"
-  ]
+  ],
+  "banner": {
+   "ru": "Хрустящая курица, лаваш и донер. Горячо и быстро!",
+   "uz": "Qarsildoq tovuq, lavash va doner. Issiq va tez!",
+   "en": "Crispy chicken, lavash and doner. Hot and fast!"
+  }
  },
  "categories": [
   {
-   "id": "menu",
+   "id": "chicken",
    "name": {
-    "ru": "🍗 Меню",
-    "uz": "🍗 Menyu",
-    "en": "🍗 Menu"
+    "ru": "🍗 Курица",
+    "uz": "🍗 Tovuq",
+    "en": "🍗 Chicken"
    },
    "items": [
     {
@@ -45,6 +50,46 @@
      }
     },
     {
+     "id": "strips",
+     "price": 80000,
+     "name": {
+      "ru": "Чикен стрипс",
+      "uz": "Chicken Strips",
+      "en": "Chicken strips"
+     },
+     "desc": {
+      "ru": "Хрустящее куриное филе с картофелем фри",
+      "uz": "Qarsildoq tovuq filesi va kartoshka fri",
+      "en": "Crispy chicken fillet with fries"
+     },
+     "tag": "hit"
+    },
+    {
+     "id": "krilishka",
+     "price": 85000,
+     "name": {
+      "ru": "Крылышки",
+      "uz": "Krilishka (qanotchalar)",
+      "en": "Chicken wings"
+     },
+     "desc": {
+      "ru": "Хрустящие куриные крылышки с соусом",
+      "uz": "Qarsildoq tovuq qanotchalari sous bilan",
+      "en": "Crispy chicken wings with sauce"
+     },
+     "tag": "hit"
+    }
+   ]
+  },
+  {
+   "id": "wraps",
+   "name": {
+    "ru": "🌯 Лаваш и донер",
+    "uz": "🌯 Lavash va doner",
+    "en": "🌯 Lavash & doner"
+   },
+   "items": [
+    {
      "id": "lavash",
      "price": 25000,
      "name": {
@@ -59,33 +104,30 @@
      }
     },
     {
-     "id": "strips",
-     "price": 80000,
+     "id": "doner",
+     "price": 25000,
      "name": {
-      "ru": "Чикен стрипс",
-      "uz": "Chicken Strips",
-      "en": "Chicken strips"
+      "ru": "Донер Чик",
+      "uz": "Doner Chick",
+      "en": "Doner Chick"
      },
      "desc": {
-      "ru": "Хрустящее куриное филе с картофелем фри",
-      "uz": "Qarsildoq tovuq filesi va kartoshka fri",
-      "en": "Crispy chicken fillet with fries"
-     }
-    },
-    {
-     "id": "krilishka",
-     "price": 85000,
-     "name": {
-      "ru": "Крылышки",
-      "uz": "Krilishka (qanotchalar)",
-      "en": "Chicken wings"
+      "ru": "Хрустящая булка с курицей, овощами и соусом",
+      "uz": "Qarsildoq non, tovuq, sabzavot va sous",
+      "en": "Grilled bun with chicken, veggies and sauce"
      },
-     "desc": {
-      "ru": "Хрустящие куриные крылышки с соусом",
-      "uz": "Qarsildoq tovuq qanotchalari sous bilan",
-      "en": "Crispy chicken wings with sauce"
-     }
-    },
+     "tag": "new"
+    }
+   ]
+  },
+  {
+   "id": "kebab",
+   "name": {
+    "ru": "🍢 Кебаб",
+    "uz": "🍢 Kabob",
+    "en": "🍢 Kebab"
+   },
+   "items": [
     {
      "id": "kabob",
      "price": 45000,
@@ -98,20 +140,6 @@
       "ru": "Куриный кебаб с картофелем фри и овощами",
       "uz": "Tovuq kabob, kartoshka fri va sabzavot",
       "en": "Chicken kebab with fries and veggies"
-     }
-    },
-    {
-     "id": "doner",
-     "price": 25000,
-     "name": {
-      "ru": "Донер Чик",
-      "uz": "Doner Chick",
-      "en": "Doner Chick"
-     },
-     "desc": {
-      "ru": "Хрустящая булка с курицей, овощами и соусом",
-      "uz": "Qarsildoq non, tovuq, sabzavot va sous",
-      "en": "Grilled bun with chicken, veggies and sauce"
      }
     }
    ]

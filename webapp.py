@@ -42,6 +42,7 @@ class WebApp:
         self.m = mod  # модуль bot.py: db, carts, INFO, ITEMS, finalize, ...
         self.bot = bot
         self.token = token
+        self.recent = {}  # uid -> времена последних заказов (защита от повторной отправки)
 
     def auth(self, request):
         return check_init_data(request.headers.get("X-Init-Data", ""), self.token)
@@ -75,10 +76,20 @@ class WebApp:
         stop = {r[0] for r in m.db.execute("SELECT item_id FROM stoplist")}
         cats = [{"id": c["id"], "name": c["name"], "items": [
             {"id": i["id"], "price": i["price"], "name": i["name"], "desc": i.get("desc", {}), "stop": i["id"] in stop,
-             "photo": f"/photo/{i['id']}.jpg" if (m.CDIR / "photos" / f"{i['id']}.jpg").exists() else ""} for i in c["items"]]} for c in m.DATA["categories"]]
+             "tag": i.get("tag", ""), "photo": f"/photo/{i['id']}.jpg" if (m.CDIR / "photos" / f"{i['id']}.jpg").exists() else ""} for i in c["items"]]} for c in m.DATA["categories"]]
         info = {k: m.INFO.get(k) for k in ("name", "emoji", "address", "phone", "hours", "delivery_fee", "free_delivery_from", "min_order", "paused", "about", "banner")}
         info["payments"] = [k for k in m.pay_methods() if k in ("pay_cash", "pay_card")] or ["pay_cash"]
         return web.json_response({"info": info, "cats": cats, "lang": m.lang_of(u["id"]), "logo": "/photo/logo.jpg"})
+
+    async def promo(self, request):
+        u = self.auth(request)
+        if not u:
+            return web.json_response({"error": "auth"}, status=401)
+        body = await request.json()
+        row = self.m.db.execute("SELECT code, percent FROM promos WHERE code=?", (str(body.get("code", "")).strip().upper(),)).fetchone()
+        if not row:
+            return web.json_response({"error": "promo"}, status=404)
+        return web.json_response({"code": row[0], "percent": row[1]})
 
     async def set_lang(self, request):
         u = self.auth(request)
@@ -115,6 +126,10 @@ class WebApp:
             return web.json_response({"error": "bad"}, status=400)
         self.ensure_user(u)
         uid = u["id"]
+        now = time.time()
+        self.recent[uid] = [x for x in self.recent.get(uid, []) if now - x < 300]
+        if len(self.recent[uid]) >= 3:
+            return web.json_response({"error": "rate"}, status=429)
         if m.is_banned(uid):
             return web.json_response({"error": "banned"}, status=403)
         if m.INFO.get("paused"):
@@ -149,6 +164,13 @@ class WebApp:
             async def clear(self):
                 pass
         m.carts[uid] = cart
+        m.promos_applied.pop(uid, None)
+        code = str(body.get("promo", "")).strip().upper()
+        if code:
+            row = m.db.execute("SELECT code, percent FROM promos WHERE code=?", (code,)).fetchone()
+            if row:
+                m.promos_applied[uid] = (row[0], row[1])
+        self.recent[uid].append(now)
         await m.finalize(self.bot, user, S(), method, False)
         row = m.db.execute("SELECT id,total FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 1", (uid,)).fetchone()
         return web.json_response({"ok": True, "id": row[0], "total": row[1]})
@@ -172,7 +194,7 @@ def make_app(mod, bot, token):
     w = WebApp(mod, bot, token)
     app = web.Application(client_max_size=1024 * 1024)
     app.add_routes([web.get("/", w.index), web.get("/health", lambda r: web.json_response({"ok": True})), web.get("/photo/{name}", w.static),
-                    web.get("/api/menu", w.menu), web.post("/api/lang", w.set_lang), web.get("/api/orders", w.orders),
+                    web.get("/api/menu", w.menu), web.post("/api/lang", w.set_lang), web.post("/api/promo", w.promo), web.get("/api/orders", w.orders),
                     web.post("/api/order", w.order), web.post("/api/review", w.review)])
     return app
 
