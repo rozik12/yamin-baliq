@@ -19,6 +19,11 @@ class Menu(unittest.TestCase):
                 self.assertTrue(all(i[k].values()))
             self.assertTrue((D / "photos" / f"{i['id']}.jpg").stat().st_size > 10_000, i["id"])
 
+    def test_preliminary_prices_set(self):
+        for c in self.data["categories"]:
+            for i in c["items"]:
+                self.assertGreater(i["price"], 0, i["id"])
+
     def test_logo_and_cash_payment(self):
         self.assertTrue((D / "logo.jpg").exists())
         self.assertEqual(self.data["restaurant"]["payment_methods"], ["pay_cash", "pay_card"])

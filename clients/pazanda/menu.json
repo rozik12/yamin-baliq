@@ -32,7 +32,7 @@
    "items": [
     {
      "id": "jo_ja",
-     "price": 0,
+     "price": 95000,
      "name": {
       "ru": "Сарёгли жужа",
       "uz": "Saryog'li Jo'ja",
@@ -46,7 +46,7 @@
     },
     {
      "id": "lavash",
-     "price": 0,
+     "price": 28000,
      "name": {
       "ru": "Лаваш с курицей",
       "uz": "Tovuqli Lavash",
@@ -60,7 +60,7 @@
     },
     {
      "id": "strips",
-     "price": 0,
+     "price": 38000,
      "name": {
       "ru": "Чикен стрипс",
       "uz": "Chicken Strips",
@@ -74,7 +74,7 @@
     },
     {
      "id": "kabob",
-     "price": 0,
+     "price": 45000,
      "name": {
       "ru": "Искандар кебаб",
       "uz": "Iskandar Kabob",
@@ -88,7 +88,7 @@
     },
     {
      "id": "doner",
-     "price": 0,
+     "price": 32000,
      "name": {
       "ru": "Донер Чик",
       "uz": "Doner Chick",
