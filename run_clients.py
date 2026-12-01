@@ -4,7 +4,7 @@
 
 У второго бота свои база, токен, админы и карта: берутся из переменных SHABBODA_*;
 всё остальное из окружения первого (карта, курьеры, Яндекс, онлайн-оплата) ему не передаётся.
-Переменная RUN_ONLY (имена через запятую: main, shabboda, converter, agzs, aicall) оставляет работать только перечисленных.
+Переменная RUN_ONLY (имена через запятую: main, shabboda, pazanda, converter, agzs, aicall) оставляет работать только перечисленных.
 Упавший бот перезапускается, второй от этого не страдает.
 """
 import os
@@ -14,6 +14,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RESTAURANT_CLIENTS = (("shabboda", "SHABBODA_"), ("pazanda", "PAZANDA_"))  # (имя клиента в clients/, префикс переменных)
 PER_CLIENT = ("CARD_NUMBER", "CARD_HOLDER", "COURIER_CHAT_ID", "ADMIN_SETUP_CODE", "PAYMENT_PROVIDER_TOKEN",
               "YANDEX_DELIVERY_TOKEN", "AUTO_ACCEPT")
 
@@ -21,24 +22,26 @@ PER_CLIENT = ("CARD_NUMBER", "CARD_HOLDER", "COURIER_CHAT_ID", "ADMIN_SETUP_CODE
 def specs(env=None):
     env = dict(os.environ if env is None else env)
     out = [("main", dict(env))]
-    token = env.get("SHABBODA_BOT_TOKEN")
-    if token:
+    for client, prefix in RESTAURANT_CLIENTS:
+        token = env.get(prefix + "BOT_TOKEN")
+        if not token:
+            continue
         e = {k: v for k, v in env.items() if k not in PER_CLIENT}
-        e.update(BOT_TOKEN=token, CLIENT=env.get("SHABBODA_CLIENT", "shabboda"),
-                 DB_PATH=env.get("SHABBODA_DB_PATH") or os.path.join(env.get("RAILWAY_VOLUME_MOUNT_PATH") or "/data", "shabboda.db"),
-                 ADMIN_CHAT_ID=env.get("SHABBODA_ADMIN_CHAT_ID", "0"))
+        e.update(BOT_TOKEN=token, CLIENT=env.get(prefix + "CLIENT", client),
+                 DB_PATH=env.get(prefix + "DB_PATH") or os.path.join(env.get("RAILWAY_VOLUME_MOUNT_PATH") or "/data", client + ".db"),
+                 ADMIN_CHAT_ID=env.get(prefix + "ADMIN_CHAT_ID", "0"))
         for k in PER_CLIENT:
-            if env.get("SHABBODA_" + k):
-                e[k] = env["SHABBODA_" + k]
-        out.append(("shabboda", e))
+            if env.get(prefix + k):
+                e[k] = env[prefix + k]
+        out.append((client, e))
     if env.get("AICALL_TG_SESSION") or env.get("AICALL_PHONE"):
         # Голосовой ИИ-аккаунт: ему не передаём ничего от ресторанных ботов, берём только AICALL_*.
-        e = {k: v for k, v in env.items() if k not in PER_CLIENT and not k.startswith(("SHABBODA_", "BOT_", "DB_", "ADMIN_"))}
+        e = {k: v for k, v in env.items() if k not in PER_CLIENT and not k.startswith(("SHABBODA_", "PAZANDA_", "BOT_", "DB_", "ADMIN_"))}
         e.update({k[len("AICALL_"):]: v for k, v in env.items() if k.startswith("AICALL_")})
         out.append(("aicall", e))
     if env.get("CONVERTER_BOT_TOKEN"):
         # Бот-конвертер документов (converter/): токен, админы и база свои, остальное из окружения не передаём.
-        e = {k: v for k, v in env.items() if k not in PER_CLIENT and not k.startswith(("SHABBODA_", "BOT_", "DB_", "ADMIN_", "AICALL_", "CONVERTER_"))}
+        e = {k: v for k, v in env.items() if k not in PER_CLIENT and not k.startswith(("SHABBODA_", "PAZANDA_", "BOT_", "DB_", "ADMIN_", "AICALL_", "CONVERTER_"))}
         e.update(BOT_TOKEN=env["CONVERTER_BOT_TOKEN"], ADMIN_IDS=env.get("CONVERTER_ADMIN_IDS", "8219891075"),
                  DB_PATH=env.get("CONVERTER_DB_PATH") or os.path.join(env.get("RAILWAY_VOLUME_MOUNT_PATH") or "/data", "converter.db"))
         for k in ("CONVERTER_MAX_MB", "CONVERTER_DAILY_LIMIT"):
@@ -47,7 +50,7 @@ def specs(env=None):
         out.append(("converter", e))
     if env.get("AGZS_BOT_TOKEN"):
         # Бот-бухгалтер АГЗС (agzs/): токен, владельцы и база свои, остальное из окружения не передаём.
-        e = {k: v for k, v in env.items() if k not in PER_CLIENT and not k.startswith(("SHABBODA_", "BOT_", "DB_", "ADMIN_", "AICALL_", "CONVERTER_", "AGZS_"))}
+        e = {k: v for k, v in env.items() if k not in PER_CLIENT and not k.startswith(("SHABBODA_", "PAZANDA_", "BOT_", "DB_", "ADMIN_", "AICALL_", "CONVERTER_", "AGZS_"))}
         e.update(BOT_TOKEN=env["AGZS_BOT_TOKEN"], ADMIN_IDS=env.get("AGZS_ADMIN_IDS", "8219891075"),
                  DB_PATH=env.get("AGZS_DB_PATH") or os.path.join(env.get("RAILWAY_VOLUME_MOUNT_PATH") or "/data", "agzs.db"),
                  OWNER_USERNAMES=env.get("AGZS_OWNER_USERNAMES", ""))

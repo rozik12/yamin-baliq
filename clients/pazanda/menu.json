@@ -1,0 +1,106 @@
+{
+ "restaurant": {
+  "name": "Pazanda Chick",
+  "emoji": "🍗",
+  "address": {
+   "ru": "г. Ташкент (адрес уточняется)",
+   "uz": "Toshkent sh. (manzil aniqlanadi)",
+   "en": "Tashkent (address to be confirmed)"
+  },
+  "phone": "+998 90 000 00 00",
+  "hours": {
+   "ru": "Ежедневно 10:00–23:00",
+   "uz": "Har kuni 10:00–23:00",
+   "en": "Daily 10:00–23:00"
+  },
+  "delivery_fee": 0,
+  "free_delivery_from": 0,
+  "min_order": 0,
+  "payment_methods": [
+   "pay_cash",
+   "pay_card"
+  ]
+ },
+ "categories": [
+  {
+   "id": "menu",
+   "name": {
+    "ru": "🍗 Меню",
+    "uz": "🍗 Menyu",
+    "en": "🍗 Menu"
+   },
+   "items": [
+    {
+     "id": "jo_ja",
+     "price": 0,
+     "name": {
+      "ru": "Сарёгли жужа",
+      "uz": "Saryog'li Jo'ja",
+      "en": "Buttered roast chicken"
+     },
+     "desc": {
+      "ru": "Румяный цыплёнок на сливочном масле",
+      "uz": "Saryog'da pishirilgan qizil jo'ja",
+      "en": "Golden chicken roasted in butter"
+     }
+    },
+    {
+     "id": "lavash",
+     "price": 0,
+     "name": {
+      "ru": "Лаваш с курицей",
+      "uz": "Tovuqli Lavash",
+      "en": "Chicken lavash"
+     },
+     "desc": {
+      "ru": "Курица, овощи, соус в лаваше",
+      "uz": "Tovuq, sabzavot va sous lavashda",
+      "en": "Chicken, veggies and sauce in lavash"
+     }
+    },
+    {
+     "id": "strips",
+     "price": 0,
+     "name": {
+      "ru": "Чикен стрипс",
+      "uz": "Chicken Strips",
+      "en": "Chicken strips"
+     },
+     "desc": {
+      "ru": "Хрустящие куриные полоски с картофелем фри",
+      "uz": "Qarsildoq tovuq bo'laklari va kartoshka fri",
+      "en": "Crispy chicken strips with fries"
+     }
+    },
+    {
+     "id": "kabob",
+     "price": 0,
+     "name": {
+      "ru": "Искандар кебаб",
+      "uz": "Iskandar Kabob",
+      "en": "Iskandar kebab"
+     },
+     "desc": {
+      "ru": "Куриный кебаб с картофелем фри и овощами",
+      "uz": "Tovuq kabob, kartoshka fri va sabzavot",
+      "en": "Chicken kebab with fries and veggies"
+     }
+    },
+    {
+     "id": "doner",
+     "price": 0,
+     "name": {
+      "ru": "Донер Чик",
+      "uz": "Doner Chick",
+      "en": "Doner Chick"
+     },
+     "desc": {
+      "ru": "Хрустящая булка с курицей, овощами и соусом",
+      "uz": "Qarsildoq non, tovuq, sabzavot va sous",
+      "en": "Grilled bun with chicken, veggies and sauce"
+     }
+    }
+   ]
+  }
+ ]
+}

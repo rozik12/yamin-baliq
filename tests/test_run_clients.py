@@ -26,6 +26,16 @@ class Specs(unittest.TestCase):
         for k in ("CARD_NUMBER", "CARD_HOLDER", "COURIER_CHAT_ID", "YANDEX_DELIVERY_TOKEN"):
             self.assertNotIn(k, c)
 
+    def test_pazanda_client_isolated_and_keeps_shabboda(self):
+        env = dict(self.BASE, SHABBODA_BOT_TOKEN="B", PAZANDA_BOT_TOKEN="P", PAZANDA_ADMIN_CHAT_ID="8219891075")
+        s = dict(run_clients.specs(env))
+        p = s["pazanda"]
+        self.assertEqual((p["BOT_TOKEN"], p["CLIENT"], p["DB_PATH"], p["ADMIN_CHAT_ID"]), ("P", "pazanda", "/data/pazanda.db", "8219891075"))
+        for k in ("CARD_NUMBER", "COURIER_CHAT_ID", "YANDEX_DELIVERY_TOKEN"):
+            self.assertNotIn(k, p)
+        self.assertEqual(s["shabboda"]["BOT_TOKEN"], "B")
+        self.assertEqual(s["main"]["BOT_TOKEN"], "A")
+
     def test_db_follows_volume_mount(self):
         env = dict(self.BASE, SHABBODA_BOT_TOKEN="B", RAILWAY_VOLUME_MOUNT_PATH="/vol")
         self.assertEqual(dict(run_clients.specs(env))["shabboda"]["DB_PATH"], "/vol/shabboda.db")
