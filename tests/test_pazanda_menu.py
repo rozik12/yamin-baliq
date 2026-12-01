@@ -12,7 +12,7 @@ class Menu(unittest.TestCase):
 
     def test_items_have_three_languages_and_photo(self):
         items = [i for c in self.data["categories"] for i in c["items"]]
-        self.assertEqual(len(items), 5)
+        self.assertEqual(len(items), 6)
         for i in items:
             for k in ("name", "desc"):
                 self.assertEqual(set(i[k]), {"ru", "uz", "en"}, i["id"])
@@ -23,6 +23,10 @@ class Menu(unittest.TestCase):
         for c in self.data["categories"]:
             for i in c["items"]:
                 self.assertGreater(i["price"], 0, i["id"])
+
+    def test_owner_prices(self):
+        pr = {i["id"]: i["price"] for c in self.data["categories"] for i in c["items"]}
+        self.assertEqual((pr["strips"], pr["doner"], pr["lavash"], pr["krilishka"]), (80000, 25000, 25000, 85000))
 
     def test_logo_and_cash_payment(self):
         self.assertTrue((D / "logo.jpg").exists())

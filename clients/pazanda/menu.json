@@ -46,7 +46,7 @@
     },
     {
      "id": "lavash",
-     "price": 28000,
+     "price": 25000,
      "name": {
       "ru": "Лаваш с курицей",
       "uz": "Tovuqli Lavash",
@@ -60,16 +60,30 @@
     },
     {
      "id": "strips",
-     "price": 38000,
+     "price": 80000,
      "name": {
       "ru": "Чикен стрипс",
       "uz": "Chicken Strips",
       "en": "Chicken strips"
      },
      "desc": {
-      "ru": "Хрустящие куриные полоски с картофелем фри",
-      "uz": "Qarsildoq tovuq bo'laklari va kartoshka fri",
-      "en": "Crispy chicken strips with fries"
+      "ru": "Хрустящее куриное филе с картофелем фри",
+      "uz": "Qarsildoq tovuq filesi va kartoshka fri",
+      "en": "Crispy chicken fillet with fries"
+     }
+    },
+    {
+     "id": "krilishka",
+     "price": 85000,
+     "name": {
+      "ru": "Крылышки",
+      "uz": "Krilishka (qanotchalar)",
+      "en": "Chicken wings"
+     },
+     "desc": {
+      "ru": "Хрустящие куриные крылышки с соусом",
+      "uz": "Qarsildoq tovuq qanotchalari sous bilan",
+      "en": "Crispy chicken wings with sauce"
      }
     },
     {
@@ -88,7 +102,7 @@
     },
     {
      "id": "doner",
-     "price": 32000,
+     "price": 25000,
      "name": {
       "ru": "Донер Чик",
       "uz": "Doner Chick",
