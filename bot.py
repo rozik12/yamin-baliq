@@ -5,7 +5,10 @@ import io
 import json
 import logging
 import os
+import secrets
 import sqlite3
+import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F, Router
@@ -26,6 +29,7 @@ ADMINS = {int(x) for x in os.environ.get("ADMIN_CHAT_ID", "0").replace(";", ",")
 PAY_TOKEN = os.environ.get("PAYMENT_PROVIDER_TOKEN", "")
 AUTO_ACCEPT = os.environ.get("AUTO_ACCEPT", "") == "1"
 COURIER = int(os.environ.get("COURIER_CHAT_ID", "0") or 0)
+KITCHEN = int(os.environ.get("KITCHEN_CHAT_ID", "0") or 0)  # чат или группа кухни: туда уходит каждый принятый заказ
 CLIENT = os.environ.get("CLIENT", "yamin-baliq")
 CDIR = BASE / "clients" / CLIENT
 
@@ -35,6 +39,13 @@ if os.environ.get("CARD_NUMBER"):
     INFO["card"] = {"number": os.environ["CARD_NUMBER"], "holder": os.environ.get("CARD_HOLDER", "")}
 CATS = {c["id"]: c for c in DATA["categories"]}
 ITEMS = {i["id"]: i for c in DATA["categories"] for i in c["items"]}
+# Владельцы: им доступна панель в Mini App и всё, что умеют админы. Список в menu.json (restaurant.owner_ids)
+# или в переменной OWNER_IDS (через запятую), переменная важнее.
+_owners_env = os.environ.get("OWNER_IDS", "").replace(";", ",")
+OWNERS = ({int(x) for x in _owners_env.split(",") if x.strip().isdigit()} if _owners_env.strip()
+          else {int(x) for x in INFO.get("owner_ids", []) if str(x).isdigit()})
+TZ_HOURS = int(os.environ.get("TZ_HOURS", "5"))  # Ташкент UTC+5: часы работы и статистика по местному времени
+LOCAL = f"'{TZ_HOURS:+d} hours'"
 LANGS = {"uz": "🇺🇿 O'zbekcha", "ru": "🇷🇺 Русский", "en": "🇬🇧 English"}
 
 TXT = {
@@ -125,6 +136,12 @@ TXT = {
     "closed_msg": {"ru": "Приём заказов временно приостановлен. Попробуйте позже 🙏",
                    "uz": "Buyurtma qabul qilish vaqtincha to'xtatilgan. Keyinroq urinib ko'ring 🙏",
                    "en": "Order intake is temporarily paused. Please try again later 🙏"},
+    "closed_hours": {"ru": "Сейчас мы закрыты. Заказы принимаем с {open} до {close} 🙏",
+                     "uz": "Hozir yopiqmiz. Buyurtmalarni {open} dan {close} gacha qabul qilamiz 🙏",
+                     "en": "We're closed right now. We take orders from {open} to {close} 🙏"},
+    "st_ready": {"ru": "готов ✅ Можно забирать", "uz": "tayyor ✅ Olib ketishingiz mumkin", "en": "is ready ✅ You can pick it up"},
+    "when_lbl": {"ru": "⏰ Ко времени", "uz": "⏰ Vaqtiga", "en": "⏰ Scheduled for"},
+    "courier_live": {"ru": "Курьер на карте", "uz": "Kuryer xaritada", "en": "Courier on the map"},
     "expired": {"ru": "отменён: оплата не получена вовремя", "uz": "bekor qilindi: to'lov o'z vaqtida kelmadi",
                 "en": "cancelled: payment was not received in time"},
     "from_rest": {"ru": "✉️ Сообщение от ресторана:", "uz": "✉️ Restorandan xabar:", "en": "✉️ Message from the restaurant:"},
@@ -159,7 +176,10 @@ TXT = {
 }
 SOM = {"ru": "сум", "uz": "so'm", "en": "UZS"}
 
-db = sqlite3.connect(os.environ.get("DB_PATH") or str(CDIR / "bot.db"))
+DB_FILE = os.environ.get("DB_PATH") or str(CDIR / "bot.db")
+db = sqlite3.connect(DB_FILE)
+# Фото, загруженные владельцем, лежат рядом с базой (на постоянном диске), а не в образе
+PHOTO_DIR = Path(tempfile.mkdtemp()) if DB_FILE == ":memory:" else Path(DB_FILE).resolve().parent / f"{CLIENT}_photos"
 db.execute("CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, user_id INT, text TEXT, total INT, status TEXT DEFAULT 'new', created TEXT DEFAULT CURRENT_TIMESTAMP)")
 db.execute("CREATE TABLE IF NOT EXISTS bookings(id INTEGER PRIMARY KEY, user_id INT, text TEXT, status TEXT DEFAULT 'new', created TEXT DEFAULT CURRENT_TIMESTAMP)")
 db.execute("CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, lang TEXT)")
@@ -169,7 +189,12 @@ db.execute("CREATE TABLE IF NOT EXISTS admins(id INTEGER PRIMARY KEY)")
 db.execute("CREATE TABLE IF NOT EXISTS banned(id INTEGER PRIMARY KEY)")
 db.execute("CREATE TABLE IF NOT EXISTS overrides(key TEXT PRIMARY KEY, value TEXT)")
 db.execute("CREATE TABLE IF NOT EXISTS promos(code TEXT PRIMARY KEY, percent INT)")
-for col in ("items TEXT", "courier_id INT", "courier_name TEXT", "dest TEXT", "yandex_id TEXT", "proof TEXT"):
+db.execute("CREATE TABLE IF NOT EXISTS custom_items(id TEXT PRIMARY KEY, cat TEXT, data TEXT)")
+db.execute("CREATE TABLE IF NOT EXISTS custom_cats(id TEXT PRIMARY KEY, name TEXT)")
+db.execute("CREATE TABLE IF NOT EXISTS dish_reviews(order_id INT, item_id TEXT, user_id INT, rating INT, text TEXT, "
+           "created TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(order_id, item_id))")
+for col in ("items TEXT", "courier_id INT", "courier_name TEXT", "dest TEXT", "yandex_id TEXT", "proof TEXT",
+            "scheduled TEXT", "courier_lat REAL", "courier_lon REAL", "courier_at TEXT"):
     try:
         db.execute(f"ALTER TABLE orders ADD COLUMN {col}")
     except sqlite3.OperationalError:
@@ -192,7 +217,22 @@ def set_override(key, value):
 def apply_override(key, v):
     kind, _, name = key.partition(":")
     if kind == "price" and name in ITEMS:
-        ITEMS[name]["price"] = int(v)
+        ITEMS[name]["base_price"] = int(v)
+        reprice(ITEMS[name])
+    elif kind == "disc" and name in ITEMS:
+        ITEMS[name]["disc"] = int(v)
+        reprice(ITEMS[name])
+    elif kind == "text" and name in ITEMS:
+        d = json.loads(v)
+        for f in ("name", "desc"):
+            if isinstance(d.get(f), dict):
+                ITEMS[name][f] = {**ITEMS[name].get(f, {}), **{k: x for k, x in d[f].items() if x}}
+    elif key == "work_hours":
+        wh = json.loads(v)
+        INFO["work_hours"] = wh
+        if wh.get("on"):
+            span = f"{wh['open']}–{wh['close']}"
+            INFO["hours"] = {"ru": f"Ежедневно {span}", "uz": f"Har kuni {span}", "en": f"Daily {span}"}
     elif kind == "photo" and name in ITEMS:
         ITEMS[name]["photo_override"] = v
     elif key in ("card_number", "card_holder"):
@@ -208,6 +248,121 @@ def apply_override(key, v):
     elif key in ("delivery_fee", "free_delivery_from", "min_order"):
         INFO[key] = int(v)
 
+
+def reprice(item):
+    """Цена с учётом скидки на блюдо: price — то, что платит клиент, base_price — обычная цена."""
+    base = item.setdefault("base_price", item["price"])
+    d = item.get("disc", 0)
+    item["price"] = int(round(base * (100 - d) / 100 / 100) * 100) if d else base
+
+
+def full_text(d):
+    """Название или описание на трёх языках: чего не хватает, берём из русского."""
+    ru = (d.get("ru") or d.get("uz") or "").strip()
+    return {"ru": ru, "uz": (d.get("uz") or ru).strip(), "en": (d.get("en") or ru).strip()}
+
+
+def add_item(cat_id, item, save=True):
+    CATS[cat_id]["items"].append(item)
+    ITEMS[item["id"]] = item
+    item.setdefault("base_price", item["price"])
+    if save:
+        db.execute("INSERT OR REPLACE INTO custom_items(id,cat,data) VALUES(?,?,?)",
+                   (item["id"], cat_id, json.dumps({k: v for k, v in item.items() if k in ("id", "price", "name", "desc")}, ensure_ascii=False)))
+        db.commit()
+
+
+def remove_item(iid):
+    """Удаляет блюдо, добавленное владельцем (блюда из menu.json прячутся стоп-листом)."""
+    row = db.execute("SELECT cat FROM custom_items WHERE id=?", (iid,)).fetchone()
+    if not row:
+        return False
+    cat = CATS.get(row[0])
+    if cat:
+        cat["items"][:] = [i for i in cat["items"] if i["id"] != iid]
+    ITEMS.pop(iid, None)
+    db.execute("DELETE FROM custom_items WHERE id=?", (iid,))
+    db.execute("DELETE FROM overrides WHERE key LIKE ?", (f"%:{iid}",))
+    db.execute("DELETE FROM stoplist WHERE item_id=?", (iid,))
+    db.commit()
+    for ext in ("jpg", "jpeg", "png"):
+        (PHOTO_DIR / f"{iid}.{ext}").unlink(missing_ok=True)
+    return True
+
+
+def new_item_id():
+    while True:
+        iid = "u" + secrets.token_hex(3)
+        if iid not in ITEMS:
+            return iid
+
+
+def photo_file(iid):
+    for base in (PHOTO_DIR, CDIR / "photos"):
+        for ext in ("jpg", "jpeg", "png"):
+            p = base / f"{iid}.{ext}"
+            if p.exists():
+                return p
+    return None
+
+
+def now_local():
+    return datetime.now(timezone.utc) + timedelta(hours=TZ_HOURS)
+
+
+def _mins(hhmm):
+    h, m = str(hhmm).split(":")
+    return int(h) * 60 + int(m)
+
+
+def is_open(now=None):
+    """Принимаем ли заказы сейчас: не на паузе и (если включены часы работы) в рабочее время. Ночные часы тоже работают (18:00–02:00)."""
+    if INFO.get("paused"):
+        return False
+    wh = INFO.get("work_hours") or {}
+    if not wh.get("on"):
+        return True
+    try:
+        o, c = _mins(wh["open"]), _mins(wh["close"])
+    except (KeyError, ValueError):
+        return True
+    now = now or now_local()
+    n = now.hour * 60 + now.minute
+    if o == c:
+        return True
+    return o <= n < c if o < c else (n >= o or n < c)
+
+
+def closed_text(uid):
+    if INFO.get("paused"):
+        return t(uid, "closed_msg")
+    wh = INFO.get("work_hours") or {}
+    return t(uid, "closed_hours", open=wh.get("open", ""), close=wh.get("close", ""))
+
+
+def add_category(name, cid=None, save=True):
+    """Новый раздел меню от владельца (например «🍱 Комбо-наборы»)."""
+    cid = cid or "c" + secrets.token_hex(3)
+    cat = {"id": cid, "name": name, "items": []}
+    DATA["categories"].append(cat)
+    CATS[cid] = cat
+    if save:
+        db.execute("INSERT OR REPLACE INTO custom_cats(id,name) VALUES(?,?)", (cid, json.dumps(name, ensure_ascii=False)))
+        db.commit()
+    return cid
+
+
+for _r in db.execute("SELECT id, name FROM custom_cats").fetchall():
+    if _r[0] not in CATS:
+        add_category(json.loads(_r[1]), _r[0], save=False)
+for _r in db.execute("SELECT id, cat, data FROM custom_items").fetchall():
+    try:
+        if _r[1] in CATS and _r[0] not in ITEMS:
+            add_item(_r[1], json.loads(_r[2]), save=False)
+    except Exception:
+        logging.exception("bad custom item %s", _r[0])
+for _i in ITEMS.values():
+    _i.setdefault("base_price", _i["price"])
 
 for _k, _v in db.execute("SELECT key, value FROM overrides").fetchall():
     try:
@@ -235,7 +390,7 @@ client_mode: set[int] = set()  # админы, временно смотрящи
 
 
 def all_admins():
-    return ADMINS | {r[0] for r in db.execute("SELECT id FROM admins")}
+    return ADMINS | OWNERS | {r[0] for r in db.execute("SELECT id FROM admins")}
 
 
 def is_admin(uid):
@@ -410,10 +565,9 @@ async def back_menu(c: CallbackQuery):
 def photo_of(item):
     if item.get("photo_override"):
         return item["photo_override"]
-    for ext in ("jpg", "jpeg", "png"):
-        p = CDIR / "photos" / f"{item['id']}.{ext}"
-        if p.exists():
-            return FSInputFile(p)
+    p = photo_file(item["id"])
+    if p:
+        return FSInputFile(p)
     return item.get("photo")
 
 
@@ -429,7 +583,8 @@ async def show_cat(c: CallbackQuery):
     await c.message.answer(f"<b>{cat['name'][lang]}</b>", parse_mode="HTML")
     stopped = {r[0] for r in db.execute("SELECT item_id FROM stoplist")}
     for i in [x for x in cat["items"] if x["id"] not in stopped]:
-        caption = f"<b>{i['name'][lang]}</b> — {money(i['price'], lang)}\n{i['desc'][lang]}"
+        old = f"<s>{money(i['base_price'], lang)}</s> " if i.get("disc") else ""
+        caption = f"<b>{i['name'][lang]}</b> — {old}{money(i['price'], lang)}\n{i.get('desc', {}).get(lang, '')}"
         kb = InlineKeyboardBuilder()
         kb.button(text=t(uid, "add"), callback_data=f"add:{i['id']}")
         kb = kb.as_markup()
@@ -516,8 +671,8 @@ async def checkout(c: CallbackQuery, state: FSMContext):
     uid = c.from_user.id
     if not carts.get(uid):
         return await c.answer(t(uid, "empty"), show_alert=True)
-    if INFO.get("paused"):
-        return await c.answer(t(uid, "closed_msg"), show_alert=True)
+    if not is_open():
+        return await c.answer(closed_text(uid), show_alert=True)
     minimum = INFO.get("min_order", 0)
     if cart_text(uid)[1] < minimum:
         return await c.answer(t(uid, "min_err", sum=money(minimum, lang_of(uid))), show_alert=True)
@@ -627,6 +782,8 @@ async def got_contact(m: Message, state: FSMContext):
 def pay_methods():
     """Способы оплаты клиента: menu.json → restaurant.payment_methods (по умолчанию все доступные)."""
     wanted = INFO.get("payment_methods") or ["pay_cash", "pay_card", "pay_transfer", "pay_online"]
+    if PAY_TOKEN and "pay_online" not in wanted:  # токен Click/Payme задан в переменных: онлайн-оплата появляется сама
+        wanted = [*wanted, "pay_online"]
     ok = [k for k in wanted if (k != "pay_transfer" or INFO.get("card")) and (k != "pay_online" or PAY_TOKEN)]
     return ok or ["pay_cash"]
 
@@ -657,6 +814,7 @@ def build_order(uid, user, d, method_key, paid):
     place = ("🚚 " + d.get("address", "")) if d.get("kind") == "delivery" else "🏃 " + t(uid, "self")
     full = (f"{text}\n" + (f"{t(uid, 'fee')}: {money(fee, lang)}\n{t(uid, 'to_pay')}: {money(total, lang)}\n" if fee else "")
             + (f"\n💬 {t(uid, 'comment_lbl')}: {d['comment']}" if d.get("comment") else "")
+            + (f"\n{t(uid, 'when_lbl')}: {d['when']}" if d.get("when") else "")
             + f"\n{place}\n💰 {t(uid, 'pay_lbl')}: {t(uid, method_key)}" + (" ✅ ОПЛАЧЕНО" if paid else "")
             + f"\n📞 {d.get('phone', '')}\n👤 {user.full_name}")
     return full, total
@@ -731,8 +889,8 @@ async def dispatch_to_couriers(bot, oid, uid, order_text):
 
 def create_order_row(uid, user, d, method_key, paid, status="new"):
     full, total = build_order(uid, user, d, method_key, paid)
-    cur = db.execute("INSERT INTO orders(user_id,text,total,items,status) VALUES(?,?,?,?,?)",
-                     (uid, full, total, json.dumps(carts.get(uid, {})), status))
+    cur = db.execute("INSERT INTO orders(user_id,text,total,items,status,scheduled) VALUES(?,?,?,?,?,?)",
+                     (uid, full, total, json.dumps(carts.get(uid, {})), status, d.get("when")))
     oid = cur.lastrowid
     db.execute("UPDATE orders SET dest=? WHERE id=?", (json.dumps({
         "fullname": d.get("address", ""), "lat": d.get("lat"), "lon": d.get("lon"), "phone": d.get("phone", ""),
@@ -793,6 +951,7 @@ async def finalize(bot, user, state, method_key, paid, edit=None, proof=None):
     if auto:
         db.execute("UPDATE orders SET status='accepted' WHERE id=?", (oid,))
         db.commit()
+        await send_to_kitchen(bot, oid)
         for nxt in next_steps("ok", delivery):
             b.button(text=STEP_BTN[nxt], callback_data=f"ord:{oid}:{nxt}")
         b.adjust(1)
@@ -860,6 +1019,10 @@ async def need_proof(m: Message, state: FSMContext):
 
 @router.pre_checkout_query()
 async def pre_checkout(q: PreCheckoutQuery):
+    if str(q.invoice_payload or "").startswith("wa:"):  # счёт из Mini App: заказ уже создан и ждёт оплату
+        row = db.execute("SELECT status, total, user_id FROM orders WHERE id=?", (q.invoice_payload[3:],)).fetchone()
+        good = row and row[0] == "awaiting" and row[2] == q.from_user.id and row[1] * 100 == q.total_amount
+        return await q.answer(ok=bool(good), error_message=None if good else t(q.from_user.id, "cart_gone"))
     if carts.get(q.from_user.id):
         await q.answer(ok=True)
     else:
@@ -868,7 +1031,25 @@ async def pre_checkout(q: PreCheckoutQuery):
 
 @router.message(F.successful_payment)
 async def got_payment(m: Message, state: FSMContext):
+    payload = m.successful_payment.invoice_payload
+    if isinstance(payload, str) and payload.startswith("wa:"):
+        return await webapp_paid(m.bot, int(payload[3:]), m.from_user.id)
     await finalize(m.bot, m.from_user, state, "pay_online", True)
+
+
+async def webapp_paid(bot, oid, uid):
+    """Оплата заказа из Mini App через Click / Payme прошла: заказ уходит ресторану как обычный."""
+    row = db.execute("SELECT status, text FROM orders WHERE id=? AND user_id=?", (oid, uid)).fetchone()
+    if not row or row[0] != "awaiting":
+        return
+    full = row[1] + " ✅ ОПЛАЧЕНО"
+    db.execute("UPDATE orders SET status='new', text=? WHERE id=?", (full, oid))
+    db.commit()
+    await bot.send_message(uid, f"{t(uid, 'paid_ok')}\n{t(uid, 'order_ok', n=oid)}\n\n{full}", reply_markup=main_kb(uid))
+    b = InlineKeyboardBuilder()
+    b.button(text="✅ Принять", callback_data=f"ord:{oid}:ok")
+    b.button(text="❌ Отклонить", callback_data=f"ord:{oid}:no")
+    await notify_admins(bot, f"🆕 Заказ №{oid} [{lang_of(uid)}] (Mini App, оплачен онлайн)\n\n{full}", reply_markup=b.as_markup())
 
 
 @router.callback_query(F.data == "promo")
@@ -977,8 +1158,8 @@ async def book_done(m: Message, state: FSMContext):
         await notify_admins(m.bot, f"🆕 Бронь №{bid}\n\n{full}", reply_markup=b.as_markup())
 
 
-STATUS = {"ok": "accepted", "no": "rejected", "cook": "cooking", "go": "delivering", "done": "done", "disp": "dispatched", "paid": "accepted", "nopay": "rejected"}
-LABEL = {"ok": "✅ принят", "no": "❌ отклонён", "cook": "👨‍🍳 готовится", "go": "🚚 в пути", "done": "✅ выдан",
+STATUS = {"ready": "ready", "ok": "accepted", "no": "rejected", "cook": "cooking", "go": "delivering", "done": "done", "disp": "dispatched", "paid": "accepted", "nopay": "rejected"}
+LABEL = {"ready": "🔔 готов", "ok": "✅ принят", "no": "❌ отклонён", "cook": "👨‍🍳 готовится", "go": "🚚 в пути", "done": "✅ выдан",
          "disp": "📦 передан курьерам", "paid": "✅ оплата подтверждена", "nopay": "❌ оплаты нет"}
 STEP_BTN = {"cook": "👨‍🍳 Готовится", "go": "🚚 В пути", "done": "✅ Выдан", "disp": "📦 Передать курьеру"}
 
@@ -1004,6 +1185,83 @@ async def _edit_admin(c, suffix, kb):
         await c.message.edit_text(c.message.text + suffix, reply_markup=kb)
 
 
+async def notify_status(bot, kind, rid, uid, res):
+    """Сообщение клиенту о новом статусе заказа или брони."""
+    what = t(uid, "order_w" if kind == "ord" else "book_w")
+    tail = {"ok": t(uid, "ok"), "no": f"{t(uid, 'no')} {INFO['phone']}", "cook": t(uid, "st_cook"),
+            "go": t(uid, "st_go"), "done": t(uid, "st_done"), "ready": t(uid, "st_ready"),
+            "paid": t(uid, "pay_confirmed"), "nopay": f"{t(uid, 'pay_notfound')} {INFO['phone']}"}[res]
+    await bot.send_message(uid, f"{what} №{rid} {tail}")
+    if kind == "ord" and res == "done":
+        await send_rating(bot, uid, rid)
+
+
+PREV_RES = {"accepted": "ok", "cooking": "cook", "delivering": "go"}
+
+
+async def send_to_kitchen(bot, oid):
+    """Принятый заказ отдельным сообщением в чат кухни (KITCHEN_CHAT_ID), без телефона и адреса клиента."""
+    if not KITCHEN:
+        return
+    row = db.execute("SELECT items, scheduled, text FROM orders WHERE id=?", (oid,)).fetchone()
+    if not row:
+        return
+    items = json.loads(row[0] or "{}")
+    lines = "\n".join(f"• {ITEMS[i]['name']['ru'] if i in ITEMS else i} × {q}" for i, q in items.items())
+    kind = "🚚 Доставка" if "\n🚚 " in (row[2] or "") else "🏃 Самовывоз"
+    note = next((ln for ln in (row[2] or "").split("\n") if ln.startswith("💬")), "")
+    try:
+        await bot.send_message(KITCHEN, f"👨‍🍳 Заказ №{oid} · {kind}" + (f"\n⏰ Ко времени: {row[1]}" if row[1] else "")
+                               + f"\n\n{lines}" + (f"\n\n{note}" if note else ""))
+    except Exception:
+        logging.warning("kitchen notify failed for order %s", oid)
+
+
+def order_actions(status, text):
+    """Какие кнопки статуса показать владельцу в Mini App для заказа в этом статусе."""
+    if status == "new":
+        return ["ok", "no"]
+    if status == "verify":
+        return ["paid", "nopay"]
+    if status == "awaiting":
+        return ["no"]
+    delivery = "\n🚚 " in (text or "")
+    if status == "ready":
+        return ["done"]
+    if status in PREV_RES:
+        steps = list(next_steps(PREV_RES[status], delivery))
+        if not delivery and status in ("accepted", "cooking"):
+            steps = [x for x in steps if x != "go"]
+            steps.insert(len(steps) - 1 if "done" in steps else len(steps), "ready")
+        return steps
+    return []
+
+
+async def apply_order_status(bot, rid, res):
+    """Меняет статус заказа из Mini App владельца и сообщает клиенту (как кнопки в чате)."""
+    row = db.execute("SELECT user_id, text, status FROM orders WHERE id=?", (rid,)).fetchone()
+    if not row:
+        return "notfound"
+    uid, text, status = row
+    if res not in order_actions(status, text):
+        return "bad"
+    delivery = "\n🚚 " in text
+    db.execute("UPDATE orders SET status=? WHERE id=?", (STATUS[res], rid))
+    db.commit()
+    if res in ("ok", "paid"):
+        await send_to_kitchen(bot, rid)
+    try:
+        if res == "disp":
+            await dispatch_to_couriers(bot, rid, uid, text)
+        else:
+            await notify_status(bot, "ord", rid, uid, res)
+    except Exception:
+        logging.warning("status notify failed for order %s", rid)
+    if res in ("ok", "paid") and delivery and yandex.enabled(YCFG):
+        await try_yandex(bot, rid)
+    return "ok"
+
+
 @router.callback_query(F.data.regexp(r"^(ord|book):\d+:(ok|no|cook|go|done|disp|paid|nopay)$"))
 async def admin_decision(c: CallbackQuery):
     if not is_admin(c.from_user.id):
@@ -1019,16 +1277,12 @@ async def admin_decision(c: CallbackQuery):
         return await c.answer("Курьерская группа не настроена", show_alert=True)
     db.execute(f"UPDATE {table} SET status=? WHERE id=?", (STATUS[res], rid))
     db.commit()
+    if kind == "ord" and res in ("ok", "paid"):
+        await send_to_kitchen(c.bot, rid)
     if res == "disp":
         await dispatch_to_couriers(c.bot, rid, uid, order_text)
     else:
-        what = t(uid, "order_w" if kind == "ord" else "book_w")
-        tail = {"ok": t(uid, "ok"), "no": f"{t(uid, 'no')} {INFO['phone']}", "cook": t(uid, "st_cook"),
-                "go": t(uid, "st_go"), "done": t(uid, "st_done"),
-                "paid": t(uid, "pay_confirmed"), "nopay": f"{t(uid, 'pay_notfound')} {INFO['phone']}"}[res]
-        await c.bot.send_message(uid, f"{what} №{rid} {tail}")
-        if kind == "ord" and res == "done":
-            await send_rating(c.bot, uid, rid)
+        await notify_status(c.bot, kind, rid, uid, res)
     kb = None
     if kind == "ord" and res in ("ok", "paid") and delivery and yandex.enabled(YCFG) and await try_yandex(c.bot, rid):
         res_label_extra = " · 🚕 Яндекс вызван"
@@ -1065,6 +1319,11 @@ async def courier_action(c: CallbackQuery):
         b = InlineKeyboardBuilder()
         b.button(text="✅ Доставлено", callback_data=f"crt:{rid}:done")
         await c.message.edit_text(c.message.text + f"\n\n🚚 Взял: {name}", reply_markup=b.as_markup())
+        try:  # просим курьера включить трансляцию геопозиции, чтобы клиент видел его в Mini App
+            await c.bot.send_message(c.from_user.id, f"📍 Заказ №{rid}: чтобы клиент видел вас на карте, отправьте мне геопозицию "
+                                                     "в режиме «Транслировать» (📎 → Геопозиция → Транслировать геопозицию).")
+        except Exception:
+            pass
         await c.bot.send_message(uid, f"{t(uid, 'order_w')} №{rid} {t(uid, 'st_go')}\n{t(uid, 'courier_lbl')}: {name}")
         await notify_admins(c.bot, f"🚚 Курьер {name} взял заказ №{rid}")
     else:
@@ -1096,11 +1355,11 @@ async def rate(c: CallbackQuery):
 async def stats(m: Message):
     if not is_admin(m.from_user.id):
         return
-    o = db.execute("SELECT COUNT(*), COALESCE(SUM(total),0) FROM orders WHERE status!='rejected' AND date(created)=date('now')").fetchone()
-    bk = db.execute("SELECT COUNT(*) FROM bookings WHERE date(created)=date('now')").fetchone()[0]
+    o = db.execute(f"SELECT COUNT(*), COALESCE(SUM(total),0) FROM orders WHERE status!='rejected' AND date(created,{LOCAL})=date('now',{LOCAL})").fetchone()
+    bk = db.execute(f"SELECT COUNT(*) FROM bookings WHERE date(created,{LOCAL})=date('now',{LOCAL})").fetchone()[0]
     r = db.execute("SELECT ROUND(AVG(rating),1), COUNT(*) FROM reviews").fetchone()
     users = db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-    await m.answer(f"📊 Сегодня (UTC)\nЗаказов: {o[0]}\nВыручка: {money(o[1], 'ru')}\nБроней: {bk}\n\n"
+    await m.answer(f"📊 Сегодня\nЗаказов: {o[0]}\nВыручка: {money(o[1], 'ru')}\nБроней: {bk}\n\n"
                    f"⭐ Средняя оценка: {r[0] or '—'} ({r[1]} оценок)\n👥 Клиентов в боте: {users}")
 
 
@@ -1145,7 +1404,7 @@ async def list_admins(m: Message):
         await m.answer("Администраторы: " + ", ".join(str(a) for a in sorted(all_admins())))
 
 
-ACTIVE = ("awaiting", "new", "verify", "accepted", "cooking", "delivering", "dispatched")
+ACTIVE = ("awaiting", "new", "verify", "accepted", "cooking", "ready", "delivering", "dispatched")
 
 
 async def show_order(m: Message, oid):
@@ -1233,9 +1492,10 @@ async def msg_client(m: Message, command: CommandObject):
         await m.answer("Не удалось отправить: клиент заблокировал бота")
 
 
-PERIODS = {"today": ("Сегодня", "date(created)=date('now')"), "week": ("7 дней", "date(created)>=date('now','-6 days')"),
-           "month": ("30 дней", "date(created)>=date('now','-29 days')"), "all": ("Всё время", "1=1")}
-PAID_STATUSES = "('accepted','cooking','delivering','dispatched','done')"
+PERIODS = {"today": ("Сегодня", f"date(created,{LOCAL})=date('now',{LOCAL})"),
+           "week": ("7 дней", f"date(created,{LOCAL})>=date('now',{LOCAL},'-6 days')"),
+           "month": ("30 дней", f"date(created,{LOCAL})>=date('now',{LOCAL},'-29 days')"), "all": ("Всё время", "1=1")}
+PAID_STATUSES = "('accepted','cooking','ready','delivering','dispatched','done')"
 
 
 def report_text(period):
@@ -1427,14 +1687,14 @@ async def admin_nav(c: CallbackQuery, state: FSMContext):
         text = "Выберите раздел:"
     elif act in ("pc", "fc") and parts[2] in CATS:
         for i in CATS[parts[2]]["items"]:
-            label = f"{i['name']['ru']} — {money(i['price'], 'ru')}" if act == "pc" else f"🖼 {i['name']['ru']}"
+            label = f"{i['name']['ru']} — {money(i.get('base_price', i['price']), 'ru')}" if act == "pc" else f"🖼 {i['name']['ru']}"
             b.button(text=label, callback_data=f"adm:{'p' if act == 'pc' else 'f'}:{i['id']}")
         text = "Выберите блюдо:"
     elif act in ("p", "f") and parts[2] in ITEMS:
         item = ITEMS[parts[2]]
         await state.set_state(AdminEdit.value)
         await state.update_data(kind="price" if act == "p" else "photo", key=parts[2])
-        ask = (f"Введите новую цену для «{item['name']['ru']}» числом в сумах (сейчас {money(item['price'], 'ru')}):"
+        ask = (f"Введите новую цену для «{item['name']['ru']}» числом в сумах (сейчас {money(item.get('base_price', item['price']), 'ru')}):"
                if act == "p" else f"Отправьте новое фото для «{item['name']['ru']}» (как фото, не файлом):")
         await c.message.answer(ask + "\n\n/cancel — отмена")
         return await c.answer()
@@ -1475,6 +1735,11 @@ async def admin_save(m: Message, state: FSMContext):
         if not m.photo:
             return await m.answer("Отправьте именно фото (не файл), или /cancel")
         set_override(f"photo:{key}", m.photo[-1].file_id)
+        try:  # копия на диск, чтобы новое фото видели и в Mini App
+            PHOTO_DIR.mkdir(parents=True, exist_ok=True)
+            await m.bot.download(m.photo[-1], destination=PHOTO_DIR / f"{key}.jpg")
+        except Exception:
+            logging.warning("photo copy for mini app failed")
         done = f"Фото для «{ITEMS[key]['name']['ru']}» обновлено ✅"
     elif kind == "price":
         digits = text.replace(" ", "").replace(",", "")
@@ -1611,6 +1876,41 @@ async def cancel(m: Message, state: FSMContext):
     await m.answer(t(m.from_user.id, "cancelled"), reply_markup=main_kb(m.from_user.id))
 
 
+def panel_kb():
+    if not WEBAPP_URL:
+        return None
+    b = InlineKeyboardBuilder()
+    b.button(text="🛠 Панель владельца", web_app=WebAppInfo(url=WEBAPP_URL + "/?panel=1"))
+    return b.as_markup()
+
+
+@router.message(Command("panel"))
+async def panel_cmd(m: Message):
+    if not is_admin(m.from_user.id):
+        return
+    if not WEBAPP_URL:
+        return await m.answer("Mini App не подключено (нет WEBAPP_URL). Пользуйтесь «⚙️ Настройки (админ)».")
+    await m.answer("Панель владельца: заказы, меню, фото, цены, акции, статистика, рассылка и часы работы.", reply_markup=panel_kb())
+
+
+async def courier_location(m: Message):
+    """Курьер транслирует геопозицию боту: сохраняем её для заказа, который он везёт, клиент видит её в Mini App."""
+    if not m.location:
+        return
+    row = db.execute("SELECT id FROM orders WHERE courier_id=? AND status='delivering' ORDER BY id DESC LIMIT 1", (m.from_user.id,)).fetchone()
+    if not row:
+        return
+    db.execute("UPDATE orders SET courier_lat=?, courier_lon=?, courier_at=CURRENT_TIMESTAMP WHERE id=?",
+               (m.location.latitude, m.location.longitude, row[0]))
+    db.commit()
+    if not m.edit_date:
+        await m.answer(f"✅ Клиент видит вас на карте (заказ №{row[0]}). Трансляцию выключите после доставки.")
+
+
+router.message.register(courier_location, F.location)
+router.edited_message.register(courier_location, F.location)
+
+
 async def main():
     logging.basicConfig(level=logging.INFO)
     proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
@@ -1630,6 +1930,8 @@ async def main():
     for a in all_admins():
         try:
             await bot.send_message(a, "🔄 Бот запущен. Кнопка «📋 Заказы (админ)» показывает активные заказы.", reply_markup=main_kb(a))
+            if WEBAPP_URL and a in OWNERS:
+                await bot.send_message(a, "🛠 Панель владельца в приложении (или команда /panel):", reply_markup=panel_kb())
         except Exception:
             logging.warning("admin %s has not started the bot yet", a)
     await dp.start_polling(bot)
