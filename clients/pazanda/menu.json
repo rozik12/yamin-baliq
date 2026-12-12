@@ -13,6 +13,11 @@
    "uz": "Har kuni 10:00–23:00",
    "en": "Daily 10:00–23:00"
   },
+  "work_hours": {
+   "on": true,
+   "open": "10:00",
+   "close": "23:00"
+  },
   "delivery_fee": 0,
   "free_delivery_from": 0,
   "min_order": 0,
@@ -24,7 +29,12 @@
    "ru": "Хрустящая курица, лаваш и донер. Горячо и быстро!",
    "uz": "Qarsildoq tovuq, lavash va doner. Issiq va tez!",
    "en": "Crispy chicken, lavash and doner. Hot and fast!"
-  }
+  },
+  "owner_ids": [
+   7748690459,
+   891676231,
+   957517015
+  ]
  },
  "categories": [
   {

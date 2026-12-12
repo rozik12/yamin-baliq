@@ -16,7 +16,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESTAURANT_CLIENTS = (("shabboda", "SHABBODA_"), ("pazanda", "PAZANDA_"))  # (имя клиента в clients/, префикс переменных)
 PER_CLIENT = ("CARD_NUMBER", "CARD_HOLDER", "COURIER_CHAT_ID", "ADMIN_SETUP_CODE", "PAYMENT_PROVIDER_TOKEN",
-              "YANDEX_DELIVERY_TOKEN", "AUTO_ACCEPT")
+              "YANDEX_DELIVERY_TOKEN", "AUTO_ACCEPT", "OWNER_IDS", "KITCHEN_CHAT_ID")
 
 
 def specs(env=None):

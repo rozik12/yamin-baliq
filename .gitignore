@@ -4,3 +4,4 @@ bot.log
 photos.log
 __pycache__/
 *.zip
+clients/*/*_photos/
