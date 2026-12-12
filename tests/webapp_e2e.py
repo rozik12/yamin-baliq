@@ -16,6 +16,7 @@ def init(uid=555, age=0):
 async def main():
     bot = MagicMock(); bot.send_message = AsyncMock(); bot.send_photo = AsyncMock()
     m.ADMINS.add(111)
+    m.INFO["work_hours"] = {"on": False, "open": "10:00", "close": "23:00"}  # тест не должен зависеть от времени суток
     async with TestClient(TestServer(webapp.make_app(m, bot, TOKEN))) as c:
         H = {"X-Init-Data": init()}
         r = await c.get("/api/menu"); assert r.status == 401
@@ -43,5 +44,35 @@ async def main():
         assert r.status == 429  # не больше 3 заказов за 5 минут
         r = await c.post("/api/review", headers=H, json={"text": "Вкусно", "rating": 5}); assert r.status == 200
         r = await c.post("/api/lang", headers=H, json={"lang": "uz"}); assert m.lang_of(555) == "uz"
+        # часы работы: вне часов заказ «на сейчас» не принимается, предзаказ ко времени принимается
+        m.INFO["work_hours"] = {"on": True, "open": "00:00", "close": "00:01"}
+        H2 = {"X-Init-Data": init(uid=777)}
+        r = await c.post("/api/order", headers=H2, json=base); assert r.status == 409, r.status
+        from datetime import datetime, timedelta, timezone
+        m.INFO["work_hours"] = {"on": True, "open": "00:00", "close": "23:59"}
+        when = (datetime.now(timezone.utc) + timedelta(hours=m.TZ_HOURS, days=1)).replace(hour=12, minute=0).strftime("%Y-%m-%dT%H:%M")
+        r = await c.post("/api/order", headers=H2, json={**base, "when": when}); assert r.status == 200, await r.text()
+        r = await c.post("/api/order", headers=H2, json={**base, "when": "2000-01-01T12:00"}); assert r.status == 400
+        m.INFO["work_hours"] = {"on": False}
+        # панель владельца: чужому нельзя, владельцу можно
+        r = await c.get("/api/admin", headers=H); assert r.status == 403
+        A = {"X-Init-Data": init(uid=111)}
+        r = await c.get("/api/admin", headers=A); d = await r.json(); assert r.status == 200 and d["orders"], d
+        r = await c.post("/api/admin/item", headers=H, json={"id": "doner", "price": 1000}); assert r.status == 403
+        r = await c.post("/api/admin/item", headers=A, json={"id": "doner", "price": 30000, "disc": 10, "stop": True}); assert r.status == 200, await r.text()
+        assert m.ITEMS["doner"]["price"] == 27000 and m.ITEMS["doner"]["base_price"] == 30000
+        r = await c.post("/api/admin/item", headers=A, json={"id": "doner", "stop": False}); assert r.status == 200
+        r = await c.post("/api/admin/new", headers=A, json={"cat": m.DATA["categories"][0]["id"], "name": {"ru": "Комбо 1"}, "price": 50000})
+        nid = (await r.json())["id"]; assert nid in m.ITEMS
+        jpg = (await c.get("/photo/doner.jpg"))
+        r = await c.post(f"/api/admin/photo?id={nid}", headers={**A, "Content-Type": "image/jpeg"}, data=await jpg.read()); assert r.status == 200, await r.text()
+        assert (await c.get(f"/photo/{nid}.jpg")).status == 200
+        r = await c.post("/api/admin/delete", headers=A, json={"id": nid}); assert r.status == 200 and nid not in m.ITEMS
+        r = await c.post("/api/admin/promo", headers=A, json={"code": "TEST5", "percent": 5}); assert r.status == 200
+        oid = d["orders"][0]["id"]
+        r = await c.post("/api/admin/status", headers=A, json={"id": oid, "res": "ok"}); assert r.status == 200, await r.text()
+        r = await c.post("/api/admin/hours", headers=A, json={"paused": True}); assert r.status == 200 and m.INFO.get("paused")
+        r = await c.post("/api/admin/hours", headers=A, json={"paused": False}); assert r.status == 200
+        r = await c.post("/api/admin/broadcast", headers=H, json={"text": "Привет"}); assert r.status == 403
         print("ALL OK")
 asyncio.run(main())

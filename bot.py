@@ -1019,7 +1019,7 @@ async def need_proof(m: Message, state: FSMContext):
 
 @router.pre_checkout_query()
 async def pre_checkout(q: PreCheckoutQuery):
-    if q.invoice_payload.startswith("wa:"):  # счёт из Mini App: заказ уже создан и ждёт оплату
+    if str(q.invoice_payload or "").startswith("wa:"):  # счёт из Mini App: заказ уже создан и ждёт оплату
         row = db.execute("SELECT status, total, user_id FROM orders WHERE id=?", (q.invoice_payload[3:],)).fetchone()
         good = row and row[0] == "awaiting" and row[2] == q.from_user.id and row[1] * 100 == q.total_amount
         return await q.answer(ok=bool(good), error_message=None if good else t(q.from_user.id, "cart_gone"))
@@ -1031,8 +1031,8 @@ async def pre_checkout(q: PreCheckoutQuery):
 
 @router.message(F.successful_payment)
 async def got_payment(m: Message, state: FSMContext):
-    payload = m.successful_payment.invoice_payload or ""
-    if payload.startswith("wa:"):
+    payload = m.successful_payment.invoice_payload
+    if isinstance(payload, str) and payload.startswith("wa:"):
         return await webapp_paid(m.bot, int(payload[3:]), m.from_user.id)
     await finalize(m.bot, m.from_user, state, "pay_online", True)
 
