@@ -140,6 +140,13 @@ TXT = {
                      "uz": "Hozir yopiqmiz. Buyurtmalarni {open} dan {close} gacha qabul qilamiz 🙏",
                      "en": "We're closed right now. We take orders from {open} to {close} 🙏"},
     "st_ready": {"ru": "готов ✅ Можно забирать", "uz": "tayyor ✅ Olib ketishingiz mumkin", "en": "is ready ✅ You can pick it up"},
+    "ref_friend": {"ru": "🎁 Вас пригласил друг: скидка {p}% на первый заказ уже ждёт вас.",
+                   "uz": "🎁 Sizni do'stingiz taklif qildi: birinchi buyurtmaga {p}% chegirma sizni kutmoqda.",
+                   "en": "🎁 A friend invited you: {p}% off your first order is waiting for you."},
+    "ref_reward": {"ru": "🎁 Ваш друг сделал первый заказ. Дарим вам скидку {p}% на следующий заказ!",
+                   "uz": "🎁 Do'stingiz birinchi buyurtmasini qildi. Keyingi buyurtmangizga {p}% chegirma sovg'a!",
+                   "en": "🎁 Your friend placed their first order. Here's {p}% off your next order!"},
+    "bonus_lbl": {"ru": "🎁 Бонус", "uz": "🎁 Bonus", "en": "🎁 Bonus"},
     "when_lbl": {"ru": "⏰ Ко времени", "uz": "⏰ Vaqtiga", "en": "⏰ Scheduled for"},
     "courier_live": {"ru": "Курьер на карте", "uz": "Kuryer xaritada", "en": "Courier on the map"},
     "expired": {"ru": "отменён: оплата не получена вовремя", "uz": "bekor qilindi: to'lov o'z vaqtida kelmadi",
@@ -190,6 +197,9 @@ db.execute("CREATE TABLE IF NOT EXISTS banned(id INTEGER PRIMARY KEY)")
 db.execute("CREATE TABLE IF NOT EXISTS overrides(key TEXT PRIMARY KEY, value TEXT)")
 db.execute("CREATE TABLE IF NOT EXISTS promos(code TEXT PRIMARY KEY, percent INT)")
 db.execute("CREATE TABLE IF NOT EXISTS custom_items(id TEXT PRIMARY KEY, cat TEXT, data TEXT)")
+db.execute("CREATE TABLE IF NOT EXISTS referrals(user_id INTEGER PRIMARY KEY, referrer INTEGER, created TEXT DEFAULT CURRENT_TIMESTAMP, rewarded INTEGER DEFAULT 0)")
+db.execute("CREATE TABLE IF NOT EXISTS bonuses(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, percent INTEGER, reason TEXT, "
+           "order_id INTEGER, created TEXT DEFAULT CURRENT_TIMESTAMP)")
 db.execute("CREATE TABLE IF NOT EXISTS custom_cats(id TEXT PRIMARY KEY, name TEXT)")
 db.execute("CREATE TABLE IF NOT EXISTS dish_reviews(order_id INT, item_id TEXT, user_id INT, rating INT, text TEXT, "
            "created TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(order_id, item_id))")
@@ -214,6 +224,116 @@ def set_override(key, value):
     apply_override(key, str(value))
 
 
+SPICY = {"ru": ["без остроты", "средне остро", "очень остро"], "uz": ["achchiqsiz", "o'rtacha achchiq", "juda achchiq"],
+         "en": ["not spicy", "medium spicy", "very spicy"]}
+MAX_ADDONS = 8
+
+
+def clean_opts(o):
+    """Опции блюда: острота (spicy) и добавки [{id, name{ru,uz}, price}]."""
+    o = o if isinstance(o, dict) else {}
+    addons = []
+    for n, a in enumerate(o.get("addons") or []):
+        if not isinstance(a, dict) or not isinstance(a.get("name"), dict) or not str(a["name"].get("ru", "")).strip():
+            continue
+        price = a.get("price", 0)
+        if not isinstance(price, int) or not 0 <= price <= 1_000_000:
+            continue
+        aid = "".join(ch for ch in str(a.get("id") or f"a{n}") if ch.isalnum())[:12] or f"a{n}"
+        if any(x["id"] == aid for x in addons):
+            aid = f"a{n}"
+        addons.append({"id": aid, "name": {k: str(v)[:40] for k, v in a["name"].items() if k in ("ru", "uz", "en") and v}, "price": price})
+    return {"spicy": bool(o.get("spicy")), "addons": addons[:MAX_ADDONS]}
+
+
+def base_of(key):
+    return str(key).split("~")[0]
+
+
+def variant(key):
+    """Блюдо с выбранной остротой и добавками: ключ корзины «id~острота~добавка.добавка».
+    Возвращает ключ, по которому в ITEMS лежит такой вариант (с ценой блюда плюс добавки), или None, если ключ неверный."""
+    key = str(key)
+    if "~" not in key:
+        return key if key in ITEMS and not ITEMS[key].get("variant") else None
+    parts = key.split("~")
+    base = ITEMS.get(parts[0])
+    if not base or base.get("variant") or len(parts) != 3:
+        return None
+    opts = base.get("opts") or {}
+    spicy, chosen = parts[1], [x for x in parts[2].split(".") if x]
+    if spicy not in ("", "0", "1", "2") or (spicy and not opts.get("spicy")):
+        return None
+    adds = {a["id"]: a for a in opts.get("addons", [])}
+    if any(a not in adds for a in chosen) or len(set(chosen)) != len(chosen):
+        return None
+    chosen.sort(key=list(adds).index)
+    norm = f"{parts[0]}~{spicy}~{'.'.join(chosen)}"
+    if not spicy and not chosen:
+        return parts[0]
+    name = {}
+    for lang in ("ru", "uz", "en"):
+        bits = ([SPICY[lang][int(spicy)]] if spicy else []) + [adds[a]["name"].get(lang) or adds[a]["name"]["ru"] for a in chosen]
+        name[lang] = f"{base['name'].get(lang) or base['name']['ru']} ({', '.join(bits)})"
+    ITEMS[norm] = {**base, "id": norm, "name": name, "variant": True, "base": parts[0],
+                   "price": base["price"] + sum(adds[a]["price"] for a in chosen)}
+    return norm
+
+
+def item_name(key, lang="ru"):
+    k = variant(key) if "~" in str(key) else key
+    it = ITEMS.get(k) if k else None
+    return it["name"].get(lang) or it["name"]["ru"] if it else str(key)
+
+
+def referral_cfg():
+    r = INFO.get("referral") or {}
+    return {"on": bool(r.get("on")), "friend": int(r.get("friend", 10)), "bonus": int(r.get("bonus", 10))}
+
+
+def give_bonus(uid, percent, reason):
+    db.execute("INSERT INTO bonuses(user_id,percent,reason) VALUES(?,?,?)", (uid, percent, reason))
+    db.commit()
+
+
+def open_bonus(uid):
+    """Неиспользованный бонус клиента (самый большой) или None."""
+    return db.execute("SELECT id, percent FROM bonuses WHERE user_id=? AND order_id IS NULL ORDER BY percent DESC, id LIMIT 1",
+                      (uid,)).fetchone()
+
+
+def register_referral(uid, arg):
+    """/start ref<ID>: новый клиент пришёл по ссылке друга. Возвращает процент скидки другу или 0."""
+    cfg = referral_cfg()
+    if not (cfg["on"] and arg and arg.startswith("ref") and arg[3:].isdigit()):
+        return 0
+    ref = int(arg[3:])
+    if ref == uid or not db.execute("SELECT 1 FROM users WHERE id=?", (ref,)).fetchone():
+        return 0
+    if db.execute("SELECT 1 FROM referrals WHERE user_id=?", (uid,)).fetchone():
+        return 0
+    db.execute("INSERT INTO referrals(user_id, referrer) VALUES(?,?)", (uid, ref))
+    db.commit()
+    if cfg["friend"] > 0:
+        give_bonus(uid, cfg["friend"], "friend")
+    return cfg["friend"]
+
+
+async def reward_referrer(bot, uid):
+    """Первый выполненный заказ приглашённого: пригласившему — скидка на следующий заказ."""
+    row = db.execute("SELECT referrer FROM referrals WHERE user_id=? AND rewarded=0", (uid,)).fetchone()
+    cfg = referral_cfg()
+    if not row or not cfg["on"] or cfg["bonus"] <= 0:
+        return
+    db.execute("UPDATE referrals SET rewarded=1 WHERE user_id=?", (uid,))
+    db.commit()
+    give_bonus(row[0], cfg["bonus"], f"ref:{uid}")
+    try:
+        await bot.send_message(row[0], t(row[0], "ref_reward", p=cfg["bonus"]))
+    except Exception:
+        logging.warning("referral reward message failed")
+
+
 def apply_override(key, v):
     kind, _, name = key.partition(":")
     if kind == "price" and name in ITEMS:
@@ -227,6 +347,10 @@ def apply_override(key, v):
         for f in ("name", "desc"):
             if isinstance(d.get(f), dict):
                 ITEMS[name][f] = {**ITEMS[name].get(f, {}), **{k: x for k, x in d[f].items() if x}}
+    elif kind == "opts" and name in ITEMS:
+        ITEMS[name]["opts"] = clean_opts(json.loads(v))
+    elif key == "referral":
+        INFO["referral"] = json.loads(v)
     elif key == "work_hours":
         wh = json.loads(v)
         INFO["work_hours"] = wh
@@ -479,6 +603,9 @@ def cart_text(uid):
     cart = carts.get(uid)
     if not cart:
         return t(uid, "empty"), 0
+    for i in list(cart):
+        if "~" in i:
+            variant(i)  # пересчитать вариант по текущей цене блюда
     lines = [f"• {ITEMS[i]['name'][lang]} × {q} = {money(ITEMS[i]['price'] * q, lang)}" for i, q in cart.items()]
     total = sum(ITEMS[i]["price"] * q for i, q in cart.items())
     promo = promos_applied.get(uid)
@@ -526,9 +653,13 @@ router.callback_query.outer_middleware(ban_guard)
 
 
 @router.message(CommandStart())
-async def start(m: Message, state: FSMContext):
+async def start(m: Message, state: FSMContext, command: CommandObject = None):
     await state.clear()
     first = db.execute("SELECT 1 FROM users WHERE id=?", (m.from_user.id,)).fetchone() is None
+    if first and command and command.args:
+        pct = register_referral(m.from_user.id, command.args.strip())
+        if pct:
+            await m.answer(TXT["ref_friend"]["ru"].format(p=pct) + "\n" + TXT["ref_friend"]["uz"].format(p=pct))
     if first:
         await m.answer("Tilni tanlang / Выберите язык / Choose your language", reply_markup=lang_kb())
     else:
@@ -868,6 +999,7 @@ async def yandex_poller(bot):
                     db.commit()
                     await bot.send_message(uid, f"{t(uid, 'order_w')} №{oid} {t(uid, 'st_done')}")
                     await send_rating(bot, uid, oid)
+                    await reward_referrer(bot, uid)
                     await notify_admins(bot, f"✅ Яндекс доставил заказ №{oid}")
                 elif st in yandex.FINAL_BAD:
                     db.execute("UPDATE orders SET status='accepted', yandex_id=NULL WHERE id=?", (oid,))
@@ -888,6 +1020,11 @@ async def dispatch_to_couriers(bot, oid, uid, order_text):
 
 
 def create_order_row(uid, user, d, method_key, paid, status="new"):
+    bonus = None
+    if uid not in promos_applied:
+        bonus = open_bonus(uid)
+        if bonus:
+            promos_applied[uid] = (t(uid, "bonus_lbl"), bonus[1])
     full, total = build_order(uid, user, d, method_key, paid)
     cur = db.execute("INSERT INTO orders(user_id,text,total,items,status,scheduled) VALUES(?,?,?,?,?,?)",
                      (uid, full, total, json.dumps(carts.get(uid, {})), status, d.get("when")))
@@ -895,6 +1032,8 @@ def create_order_row(uid, user, d, method_key, paid, status="new"):
     db.execute("UPDATE orders SET dest=? WHERE id=?", (json.dumps({
         "fullname": d.get("address", ""), "lat": d.get("lat"), "lon": d.get("lon"), "phone": d.get("phone", ""),
         "name": user.full_name, "comment": d.get("comment")}), oid))
+    if bonus:
+        db.execute("UPDATE bonuses SET order_id=? WHERE id=?", (oid, bonus[0]))
     db.commit()
     return oid, full, total
 
@@ -1194,6 +1333,10 @@ async def notify_status(bot, kind, rid, uid, res):
     await bot.send_message(uid, f"{what} №{rid} {tail}")
     if kind == "ord" and res == "done":
         await send_rating(bot, uid, rid)
+        await reward_referrer(bot, uid)
+    if kind == "ord" and res in ("no", "nopay"):
+        db.execute("UPDATE bonuses SET order_id=NULL WHERE order_id=?", (rid,))  # бонус вернётся к клиенту
+        db.commit()
 
 
 PREV_RES = {"accepted": "ok", "cooking": "cook", "delivering": "go"}
@@ -1207,7 +1350,7 @@ async def send_to_kitchen(bot, oid):
     if not row:
         return
     items = json.loads(row[0] or "{}")
-    lines = "\n".join(f"• {ITEMS[i]['name']['ru'] if i in ITEMS else i} × {q}" for i, q in items.items())
+    lines = "\n".join(f"• {item_name(i)} × {q}" for i, q in items.items())
     kind = "🚚 Доставка" if "\n🚚 " in (row[2] or "") else "🏃 Самовывоз"
     note = next((ln for ln in (row[2] or "").split("\n") if ln.startswith("💬")), "")
     try:
@@ -1507,7 +1650,7 @@ def report_text(period):
     counts: dict[str, int] = {}
     for (items,) in db.execute(f"SELECT items FROM orders WHERE status IN {PAID_STATUSES} AND {cond}"):
         for iid, q in json.loads(items or "{}").items():
-            counts[iid] = counts.get(iid, 0) + q
+            counts[base_of(iid)] = counts.get(base_of(iid), 0) + q
     top = sorted(counts.items(), key=lambda x: -x[1])[:5]
     top_txt = "\n".join(f"{n_}. {ITEMS[i]['name']['ru']} — {q}" for n_, (i, q) in enumerate(top, 1) if i in ITEMS) or "—"
     bk = db.execute(f"SELECT COUNT(*) FROM bookings WHERE {cond}").fetchone()[0]
@@ -1833,6 +1976,8 @@ def stop_kb():
     stopped = {r[0] for r in db.execute("SELECT item_id FROM stoplist")}
     b = InlineKeyboardBuilder()
     for i in ITEMS.values():
+        if i.get("variant"):
+            continue
         b.button(text=("🚫 " if i["id"] in stopped else "✅ ") + i["name"]["ru"], callback_data=f"sl:{i['id']}")
     return b.adjust(1).as_markup()
 

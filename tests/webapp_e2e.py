@@ -14,7 +14,7 @@ def init(uid=555, age=0):
     h = hmac.new(hmac.new(b"WebAppData", TOKEN.encode(), hashlib.sha256).digest(), s.encode(), hashlib.sha256).hexdigest()
     return urlencode({**d, "hash": h})
 async def main():
-    bot = MagicMock(); bot.send_message = AsyncMock(); bot.send_photo = AsyncMock()
+    bot = MagicMock(); bot.send_message = AsyncMock(); bot.send_photo = AsyncMock(); bot.me = AsyncMock(return_value=MagicMock(username="pazandachickbot"))
     m.ADMINS.add(111)
     m.INFO["work_hours"] = {"on": False, "open": "10:00", "close": "23:00"}  # тест не должен зависеть от времени суток
     async with TestClient(TestServer(webapp.make_app(m, bot, TOKEN))) as c:
@@ -74,5 +74,40 @@ async def main():
         r = await c.post("/api/admin/hours", headers=A, json={"paused": True}); assert r.status == 200 and m.INFO.get("paused")
         r = await c.post("/api/admin/hours", headers=A, json={"paused": False}); assert r.status == 200
         r = await c.post("/api/admin/broadcast", headers=H, json={"text": "Привет"}); assert r.status == 403
+        # острота и добавки: владелец задаёт, клиент заказывает вариант, цена = блюдо + добавки
+        opts = {"spicy": True, "addons": [{"name": {"ru": "Сыр", "uz": "Pishloq"}, "price": 3000}, {"name": {"ru": "Халапеньо"}, "price": 2000}]}
+        r = await c.post("/api/admin/item", headers=A, json={"id": "lavash", "opts": opts}); assert r.status == 200, await r.text()
+        H3 = {"X-Init-Data": init(uid=888)}
+        j = await (await c.get("/api/menu", headers=H3)).json()
+        lv = [i for ct in j["cats"] for i in ct["items"] if i["id"] == "lavash"][0]; assert lv["opts"]["spicy"] and len(lv["opts"]["addons"]) == 2, lv
+        lp = m.ITEMS["lavash"]["price"]
+        for bad in ("lavash~3~", "lavash~1~zz", "doner~1~", "lavash~1~a0~x"):
+            r = await c.post("/api/order", headers=H3, json={**base, "items": {bad: 1}}); assert r.status == 400, (bad, r.status)
+        r = await c.post("/api/order", headers=H3, json={**base, "items": {"lavash~2~a1.a0": 1, "lavash~1~a1": 2}}); j = await r.json(); assert r.status == 200, j
+        assert j["total"] == lp + 5000 + 2 * (lp + 2000), (j, lp)
+        o = (await (await c.get("/api/orders", headers=H3)).json())["orders"][0]
+        assert "Сыр" in o["names"]["lavash~2~a0.a1"] and "очень остро" in o["names"]["lavash~2~a0.a1"], o
+        # «Пригласи друга»: выключено по умолчанию, владелец включает
+        j = await (await c.get("/api/menu", headers=H3)).json(); assert not j["referral"]["on"]
+        assert m.register_referral(901, "ref888") == 0
+        r = await c.post("/api/admin/referral", headers=H, json={"on": True, "friend": 15, "bonus": 10}); assert r.status == 403
+        r = await c.post("/api/admin/referral", headers=A, json={"on": True, "friend": 99, "bonus": 10}); assert r.status == 400
+        r = await c.post("/api/admin/referral", headers=A, json={"on": True, "friend": 15, "bonus": 10}); assert r.status == 200
+        j = await (await c.get("/api/menu", headers=H3)).json(); assert j["referral"]["link"] == "https://t.me/pazandachickbot?start=ref888", j["referral"]
+        assert m.register_referral(888, "ref888") == 0 and m.register_referral(901, "ref123456") == 0
+        assert m.register_referral(901, "ref888") == 15 and m.register_referral(901, "ref888") == 0
+        H4 = {"X-Init-Data": init(uid=901)}
+        j = await (await c.get("/api/menu", headers=H4)).json(); assert j["referral"]["my_bonus"] == 15, j["referral"]
+        r = await c.post("/api/order", headers=H4, json={**base, "kind": "pickup", "items": {"doner": 1}}); jo = await r.json(); assert r.status == 200, jo
+        dp = m.ITEMS["doner"]["price"]; assert jo["total"] == dp - dp * 15 // 100, (jo, dp)
+        assert m.open_bonus(901) is None  # бонус потрачен
+        bot.send_message.reset_mock()
+        for st in ("ok", "done"):
+            r = await c.post("/api/admin/status", headers=A, json={"id": jo["id"], "res": st}); assert r.status == 200, (st, await r.text())
+        assert m.open_bonus(888)[1] == 10, "пригласивший получает бонус"
+        assert 888 in [a.args[0] for a in bot.send_message.call_args_list]
+        r = await c.post("/api/admin/status", headers=A, json={"id": jo["id"], "res": "done"})
+        assert len(m.db.execute("SELECT * FROM bonuses WHERE user_id=888").fetchall()) == 1  # только один раз
+        d = await (await c.get("/api/admin", headers=A)).json(); assert d["referral"]["invited"] == 1 and d["referral"]["rewarded"] == 1, d["referral"]
         print("ALL OK")
 asyncio.run(main())

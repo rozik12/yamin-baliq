@@ -49,6 +49,7 @@ class WebApp:
         self.token = token
         self.recent = {}  # uid -> времена последних заказов (защита от повторной отправки)
         self.sending = False  # идёт рассылка
+        self.username = None  # @username бота для ссылки «пригласи друга»
 
     def auth(self, request):
         return check_init_data(request.headers.get("X-Init-Data", ""), self.token)
@@ -88,7 +89,23 @@ class WebApp:
         info["work_hours"] = m.INFO.get("work_hours") or {}
         info["preorder_days"] = PREORDER_DAYS
         return web.json_response({"info": info, "cats": cats, "lang": m.lang_of(u["id"]), "logo": "/photo/logo.jpg",
-                                  "admin": m.is_admin(u["id"])})
+                                  "admin": m.is_admin(u["id"]), "referral": await self.referral_info(u["id"])})
+
+    async def referral_info(self, uid):
+        """«Пригласи друга»: ссылка клиента, сколько друзей пришло и есть ли у него бонус на следующий заказ."""
+        m = self.m
+        cfg = m.referral_cfg()
+        bonus = m.open_bonus(uid)
+        out = {"on": cfg["on"], "friend": cfg["friend"], "bonus": cfg["bonus"], "my_bonus": bonus[1] if bonus else 0}
+        if cfg["on"]:
+            if self.username is None:
+                try:
+                    self.username = (await self.bot.me()).username or ""
+                except Exception:
+                    self.username = ""
+            out["link"] = f"https://t.me/{self.username}?start=ref{uid}" if self.username else ""
+            out["invited"] = m.db.execute("SELECT COUNT(*) FROM referrals WHERE referrer=?", (uid,)).fetchone()[0]
+        return out
 
     def photo_url(self, iid):
         p = self.m.photo_file(iid)
@@ -98,6 +115,9 @@ class WebApp:
         r = (rates or {}).get(i["id"])
         out = {"id": i["id"], "price": i["price"], "name": i["name"], "desc": i.get("desc", {}), "stop": i["id"] in stop,
                "tag": i.get("tag", ""), "photo": self.photo_url(i["id"])}
+        opts = self.m.clean_opts(i.get("opts"))
+        if opts["spicy"] or opts["addons"]:
+            out["opts"] = opts
         if i.get("disc"):
             out.update(old_price=i["base_price"], disc=i["disc"])
         if r:
@@ -126,7 +146,7 @@ class WebApp:
         row = m.db.execute("SELECT items, status FROM orders WHERE id=? AND user_id=?", (oid, u["id"])).fetchone()
         if not row or row[1] != "done":
             return web.json_response({"error": "notdone"}, status=400)
-        ordered = json.loads(row[0] or "{}")
+        ordered = {m.base_of(k) for k in json.loads(row[0] or "{}")}
         text = str(body.get("text", "")).strip()[:500]
         saved = 0
         for iid, rating in (body.get("ratings") or {}).items():
@@ -176,7 +196,9 @@ class WebApp:
                 its = json.loads(items or "{}")
             except ValueError:
                 its = {}
-            o = {"id": oid, "total": total, "status": status, "created": created, "items": its, "when": when, "rated": oid in rated}
+            lang = m.lang_of(u["id"])
+            o = {"id": oid, "total": total, "status": status, "created": created, "items": its, "when": when, "rated": oid in rated,
+                 "names": {k: m.item_name(k, lang) for k in its if "~" in k}}
             fresh = cat and datetime.utcnow() - datetime.fromisoformat(cat) < timedelta(minutes=15)
             if status == "delivering" and clat is not None and fresh:
                 o["courier"] = {"lat": clat, "lon": clon, "at": cat}
@@ -208,8 +230,9 @@ class WebApp:
         stop = {r[0] for r in m.db.execute("SELECT item_id FROM stoplist")}
         cart = {}
         for k, v in (body.get("items") or {}).items():
-            if k in m.ITEMS and k not in stop and isinstance(v, int) and 1 <= v <= 50:
-                cart[k] = v
+            key = m.variant(k)  # блюдо или блюдо с остротой и добавками
+            if key and m.base_of(key) not in stop and isinstance(v, int) and 1 <= v <= 50:
+                cart[key] = cart.get(key, 0) + v
         if not cart:
             return web.json_response({"error": "empty"}, status=400)
         kind = "delivery" if body.get("kind") == "delivery" else "pickup"
@@ -222,6 +245,8 @@ class WebApp:
         method = body.get("pay") if body.get("pay") in ("pay_cash", "pay_card", "pay_online") else "pay_cash"
         if method not in m.pay_methods():
             method = "pay_cash"
+        if sum(cart.values()) > 50:
+            return web.json_response({"error": "empty"}, status=400)
         total = sum(m.ITEMS[k]["price"] * q for k, q in cart.items())
         if total < m.INFO.get("min_order", 0):
             return web.json_response({"error": "min", "min": m.INFO.get("min_order", 0)}, status=400)
@@ -306,7 +331,9 @@ class WebApp:
         return web.json_response({"cats": cats, "orders": orders, "promos": promos, "users": users, "paused": bool(m.INFO.get("paused")),
                                   "work_hours": m.INFO.get("work_hours") or {"on": False, "open": "10:00", "close": "23:00"},
                                   "stats": {k: self.stats(k) for k in ("today", "week", "month")}, "courier": bool(m.COURIER),
-                                  "reviews": self.last_reviews()})
+                                  "reviews": self.last_reviews(), "referral": {**m.referral_cfg(),
+                                  "invited": m.db.execute("SELECT COUNT(*) FROM referrals").fetchone()[0],
+                                  "rewarded": m.db.execute("SELECT COUNT(*) FROM referrals WHERE rewarded=1").fetchone()[0]}})
 
     def stats(self, period):
         m = self.m
@@ -315,7 +342,7 @@ class WebApp:
         counts = {}
         for (items,) in m.db.execute(f"SELECT items FROM orders WHERE status IN {m.PAID_STATUSES} AND {cond}"):
             for iid, q in json.loads(items or "{}").items():
-                counts[iid] = counts.get(iid, 0) + q
+                counts[m.base_of(iid)] = counts.get(m.base_of(iid), 0) + q
         top = [{"id": i, "name": m.ITEMS[i]["name"], "qty": q} for i, q in sorted(counts.items(), key=lambda x: -x[1]) if i in m.ITEMS][:5]
         return {"orders": n, "revenue": total, "avg": total // n if n else 0, "top": top}
 
@@ -360,6 +387,19 @@ class WebApp:
             if not (patch.get("name", {}).get("ru", "x") or patch.get("name", {}).get("uz", "x")):
                 return web.json_response({"error": "name"}, status=400)
             m.set_override(f"text:{iid}", json.dumps(patch, ensure_ascii=False))
+        if isinstance(body.get("opts"), dict):  # острота и добавки к блюду
+            m.set_override(f"opts:{iid}", json.dumps(m.clean_opts(body["opts"]), ensure_ascii=False))
+        return web.json_response({"ok": True})
+
+    async def admin_referral(self, request):
+        """«Пригласи друга»: включить и задать скидки новому клиенту и тому, кто пригласил."""
+        if not self.owner(request):
+            return self.deny()
+        body = await request.json()
+        friend, bonus = body.get("friend"), body.get("bonus")
+        if not all(isinstance(x, int) and 0 <= x <= 50 for x in (friend, bonus)):
+            return web.json_response({"error": "percent"}, status=400)
+        self.m.set_override("referral", json.dumps({"on": bool(body.get("on")), "friend": friend, "bonus": bonus}))
         return web.json_response({"ok": True})
 
     async def admin_new_item(self, request):
@@ -520,7 +560,8 @@ def make_app(mod, bot, token):
                     web.get("/api/admin", w.admin_home), web.post("/api/admin/item", w.admin_item), web.post("/api/admin/new", w.admin_new_item), web.post("/api/admin/cat", w.admin_new_cat),
                     web.post("/api/admin/delete", w.admin_del_item), web.post("/api/admin/photo", w.admin_photo),
                     web.post("/api/admin/status", w.admin_status), web.post("/api/admin/promo", w.admin_promo),
-                    web.post("/api/admin/hours", w.admin_hours), web.post("/api/admin/broadcast", w.admin_broadcast)])
+                    web.post("/api/admin/hours", w.admin_hours), web.post("/api/admin/broadcast", w.admin_broadcast),
+                    web.post("/api/admin/referral", w.admin_referral)])
     return app
 
 
