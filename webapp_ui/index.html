@@ -85,6 +85,48 @@ nav button span{display:block;font-size:22px}nav button.on{color:var(--red)}
 select{width:100%;padding:13px;border:1px solid var(--line);border-radius:13px;font:inherit;background:var(--card);color:var(--tx);margin:4px 0}
 .map{width:100%;height:220px;border:0;border-radius:14px;margin:8px 0}
 .rv{border-top:1px solid var(--line);padding:8px 0;font-size:14px}
+
+/* ---- анимации ---- */
+:root{--spring:cubic-bezier(.34,1.56,.64,1);--out:cubic-bezier(.2,.9,.3,1)}
+header{transition:box-shadow .25s,padding .25s}header.sc{box-shadow:0 6px 22px rgba(120,10,15,.35);padding-top:8px;padding-bottom:8px}
+header img{transition:transform .3s var(--spring)}header.sc img{transform:scale(.88)}
+.banner{background-size:200% 200%,100% 100%;animation:bn 9s ease-in-out infinite}
+@keyframes bn{0%,100%{background-position:0% 0%,0 0}50%{background-position:100% 100%,0 0}}
+.banner:after{animation:flt 4.2s ease-in-out infinite}
+@keyframes flt{0%,100%{transform:rotate(-12deg) translateY(0)}50%{transform:rotate(-6deg) translateY(-8px)}}
+.item{animation:none}
+.anim .item{animation:rise .55s var(--out) both}
+@keyframes rise{from{opacity:0;transform:translateY(22px) scale(.96)}to{opacity:1;transform:none}}
+.anim .box,.anim .empty,.anim .done-wrap{animation:rise .45s var(--out) both}
+.pgL{animation:pgL .32s var(--out) both}.pgR{animation:pgR .32s var(--out) both}
+@keyframes pgL{from{opacity:0;transform:translateX(26px)}to{opacity:1;transform:none}}
+@keyframes pgR{from{opacity:0;transform:translateX(-26px)}to{opacity:1;transform:none}}
+.item{transition:transform .2s var(--out),box-shadow .2s}.item:active{transform:scale(.975)}
+.item img{opacity:0;transform:scale(1.06);transition:opacity .45s,transform .6s var(--out)}.item img.ld{opacity:1;transform:none}
+.heart{transition:transform .2s}.heart.pop{animation:hp .45s var(--spring)}
+@keyframes hp{0%{transform:scale(1)}40%{transform:scale(1.45)}100%{transform:scale(1)}}
+.qty b.bump{animation:bm .3s var(--spring)}@keyframes bm{0%{transform:scale(1)}50%{transform:scale(1.55);color:var(--red)}100%{transform:scale(1)}}
+.btn{position:relative;overflow:hidden}
+.rp{position:absolute;border-radius:50%;background:rgba(255,255,255,.45);transform:scale(0);animation:rp .55s ease-out forwards;pointer-events:none}
+.btn.sec .rp,.btn.ghost .rp{background:rgba(215,40,47,.22)}
+@keyframes rp{to{transform:scale(1);opacity:0}}
+.fly{position:fixed;z-index:200;width:34px;height:34px;border-radius:50%;background:var(--red);box-shadow:0 4px 14px rgba(215,40,47,.5);pointer-events:none;display:flex;align-items:center;justify-content:center;font-size:18px}
+.badge.bp{animation:bm .4s var(--spring)}
+.cartbar{animation:cb .45s var(--spring) both}@keyframes cb{from{transform:translateY(90px);opacity:0}}
+.cartbar.bp{animation:cbp .35s var(--spring)}@keyframes cbp{50%{transform:scale(1.04)}}
+.sheet{animation:sl .42s var(--spring)}@keyframes sl{from{transform:translateY(100%)}}
+.sheet-bg{backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.sheet>img{animation:zm 1s var(--out) both}@keyframes zm{from{transform:scale(1.1)}}
+nav button span{transition:transform .3s var(--spring)}nav button.on span{transform:translateY(-3px) scale(1.12)}
+.chip{transition:background .25s,color .25s,transform .2s var(--spring)}.chip:active{transform:scale(.94)}
+.check{animation:pop .55s var(--spring)}
+.check svg{width:46px;height:46px;margin-top:19px;stroke:#fff;stroke-width:5;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:60;stroke-dashoffset:60;animation:dr .5s .25s ease-out forwards}
+@keyframes dr{to{stroke-dashoffset:0}}
+.conf{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:150}
+.steps i{transition:background .4s,transform .4s var(--spring)}.steps .on i{animation:bm .5s var(--spring)}
+.toast{animation:toast .35s var(--spring) both}@keyframes toast{from{transform:translateY(30px);opacity:0}}
+.sk,.item .ph{animation:sk 1.3s linear infinite}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style></head><body>
 <header><img id="logo" alt=""><div class="t"><b id="hn"></b><small id="hs"></small></div><div class="lg" id="lg"></div></header>
 <div id="app"><div class="grid" style="padding-top:16px"><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div></div></div>
@@ -122,7 +164,7 @@ const nm=o=>(o&&(o[S.lang]||o.ru))||'';
 const pr=i=>(i.old_price?`<span class="old">${money(i.old_price)}</span>`:'')+money(i.price);
 const ask=t=>new Promise(r=>tg&&tg.showConfirm?tg.showConfirm(t,r):r(confirm(t)));
 const pad=n=>String(n).padStart(2,'0'),dloc=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const minWhen=()=>dloc(new Date(Date.now()+31*60000)),maxWhen=()=>dloc(new Date(Date.now()+(S.data.info.preorder_days||7)*864e5));
+const minWhen=()=>{const d=new Date(Date.now()+31*60000),w=S.data&&S.data.info.work_hours;if(w&&w.on&&w.open&&w.close){const[oh,om]=w.open.split(':').map(Number),[ch,cm]=w.close.split(':').map(Number),m=d.getHours()*60+d.getMinutes(),o=oh*60+om,c=ch*60+cm,inside=o<=c?(m>=o&&m<c):(m>=o||m<c);if(!inside){if(m>=o&&o<=c)d.setDate(d.getDate()+1);d.setHours(oh,om+5,0,0)}}return dloc(d)},maxWhen=()=>dloc(new Date(Date.now()+(S.data.info.preorder_days||7)*864e5));
 const count=()=>Object.values(S.cart).reduce((a,b)=>a+b,0);
 const sub=()=>Object.entries(S.cart).reduce((a,[k,q])=>a+(byId(k)?byId(k).price*q:0),0);
 const bonusP=()=>!S.promo&&S.data&&S.data.referral?S.data.referral.my_bonus||0:0;
@@ -283,4 +325,31 @@ async function saveHours(){try{await api('/api/admin/hours',{work_hours:S.hw});S
 (async()=>{try{S.data=await api('/api/menu');S.lang=S.data.lang;$('#logo').src=S.data.logo;S.cart=Object.fromEntries(Object.entries(S.cart).filter(([k])=>byId(k)));if(S.data.info.payments[0])S.pay=S.data.info.payments[0];render();
  if(S.data.admin&&/[?&]panel=1/.test(location.search))go('admin');else loadOrders().then(()=>{if(S.tab==='home')render(true)})}
  catch(e){$('#app').innerHTML=`<div class="empty"><b>🍗</b>${L('offline')}<div style="margin-top:14px"><button class="btn" style="width:auto;padding:12px 26px" onclick="location.reload()">${L('retry')}</button></div></div>`}})();
+
+/* ---- анимации: логика ---- */
+(()=>{
+ let lastEl=null,lastTab='home',lastCount=count?count():0,bumpId=null;const order=['home','cart','orders','profile','admin'];
+ addEventListener('pointerdown',e=>{lastEl=e.target;const b=e.target.closest&&e.target.closest('.btn');if(b){const r=b.getBoundingClientRect(),d=Math.max(r.width,r.height)*2,sp=document.createElement('span');sp.className='rp';sp.style.cssText=`width:${d}px;height:${d}px;left:${e.clientX-r.left-d/2}px;top:${e.clientY-r.top-d/2}px`;b.appendChild(sp);setTimeout(()=>sp.remove(),600)}},{passive:true});
+ const hd=document.querySelector('header');addEventListener('scroll',()=>hd.classList.toggle('sc',scrollY>12),{passive:true});
+ function fly(from){try{const to=document.querySelector('nav button:nth-child(2) span');if(!from||!to)return;const a=from.getBoundingClientRect(),b=to.getBoundingClientRect(),el=document.createElement('div');el.className='fly';el.textContent='🍗';document.body.appendChild(el);
+  const x0=a.left+a.width/2-17,y0=a.top+a.height/2-17,x1=b.left+b.width/2-17,y1=b.top+b.height/2-17;
+  el.animate([{transform:`translate(${x0}px,${y0}px) scale(1)`,opacity:1},{transform:`translate(${(x0+x1)/2}px,${Math.min(y0,y1)-90}px) scale(1.1)`,opacity:1,offset:.5},{transform:`translate(${x1}px,${y1}px) scale(.3)`,opacity:.4}],{duration:650,easing:'cubic-bezier(.4,0,.6,1)'}).onfinish=()=>{el.remove();const bd=document.querySelector('.badge');if(bd){bd.classList.remove('bp');void bd.offsetWidth;bd.classList.add('bp')}buzz('light')}}catch(e){}}
+ const _setQ=setQ;setQ=function(id,d,keep){const el=lastEl&&lastEl.closest?lastEl.closest('.btn,.qty button'):null;bumpId=id;if(d>0&&el)fly(el);return _setQ(id,d,keep)};
+ const _fav=fav;fav=function(id,e){const h=e&&e.currentTarget;_fav(id,e);setTimeout(()=>{const hs=[...document.querySelectorAll('.heart')];hs.forEach(x=>{if(x.getAttribute('onclick')&&x.getAttribute('onclick').includes("'"+id+"'")){x.classList.add('pop')}})},0)};
+ const _render=render;render=function(soft){const a=document.getElementById('app');const tab=S.tab;
+  if(!soft){a.classList.add('anim')}else a.classList.remove('anim');
+  _render.apply(this,arguments);
+  if(!soft&&tab!==lastTab){const dir=order.indexOf(tab)>=order.indexOf(lastTab)?'pgL':'pgR';a.classList.remove('pgL','pgR');void a.offsetWidth;a.classList.add(dir);setTimeout(()=>a.classList.remove('pgL','pgR'),400)}
+  lastTab=tab;
+  document.querySelectorAll('.item img').forEach(im=>{if(im.complete)im.classList.add('ld');else im.onload=()=>im.classList.add('ld')});
+  if(bumpId){document.querySelectorAll('.qty').forEach(q=>{const btn=q.querySelector('button');if(btn&&btn.getAttribute('onclick')&&btn.getAttribute('onclick').includes("'"+bumpId+"'"))q.querySelector('b').classList.add('bump')});bumpId=null}
+  const c=count();if(c!==lastCount){const cb=document.querySelector('.cartbar');if(cb&&c>lastCount){cb.classList.add('bp')}lastCount=c}
+  if(!soft)setTimeout(()=>a.classList.remove('anim'),1400)};
+ // подтверждение заказа: конфетти + рисующаяся галочка
+ const _ov=ordersView;ordersView=function(){const h=_ov.apply(this,arguments);if(S.placed&&h.includes('class="check"')){setTimeout(confetti,250);return h.replace('<div class="check">✓</div>','<div class="check"><svg viewBox="0 0 52 52"><path d="M14 27l8 8 16-17"/></svg></div>')}return h};
+ function confetti(){if(document.querySelector('.conf'))return;const cv=document.createElement('canvas');cv.className='conf';cv.width=innerWidth;cv.height=innerHeight;document.body.appendChild(cv);const x=cv.getContext('2d'),cols=['#d7282f','#ffc72c','#2fbf71','#ffffff','#ff7a45'],P=[];
+  for(let i=0;i<90;i++)P.push({x:innerWidth/2,y:innerHeight*.38,vx:(Math.random()-.5)*14,vy:-Math.random()*13-3,r:Math.random()*6+3,c:cols[i%5],a:Math.random()*6,va:(Math.random()-.5)*.4});
+  let t=0;(function f(){x.clearRect(0,0,cv.width,cv.height);P.forEach(p=>{p.vy+=.4;p.x+=p.vx;p.y+=p.vy;p.a+=p.va;x.save();x.translate(p.x,p.y);x.rotate(p.a);x.fillStyle=p.c;x.fillRect(-p.r,-p.r/2,p.r*2,p.r);x.restore()});if(++t<110)requestAnimationFrame(f);else cv.remove()})();buzz('ok')}
+ render(true);
+})();
 </script></body></html>
