@@ -67,6 +67,18 @@ def specs(env=None):
     return out
 
 
+def ensure_db_dirs(jobs):
+    """Папка для баз должна существовать: на хостинге без диска (Render free) папки /data в образе нет,
+    и SQLite падает с «unable to open database file» ещё до запуска бота."""
+    for name, env in jobs:
+        d = os.path.dirname(env.get("DB_PATH") or "")
+        if d:
+            try:
+                os.makedirs(d, exist_ok=True)
+            except OSError as e:
+                print(f"[{name}] cannot create {d}: {e}", flush=True)
+
+
 def start_dbsync(jobs):
     """DBSYNC=1: базы agzs и pazanda хранятся копией в Telegram (хостинг со стирающимся диском)."""
     if os.environ.get("DBSYNC") != "1":
@@ -112,6 +124,7 @@ def main():
     signal.signal(signal.SIGTERM, bye_sync)
     signal.signal(signal.SIGINT, bye)
     jobs = specs()
+    ensure_db_dirs(jobs)
     backups.extend(start_dbsync(jobs))
     last = {}
     while not stop:

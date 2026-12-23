@@ -107,5 +107,18 @@ class AgzsSpec(unittest.TestCase):
         self.assertEqual(g["PYTHONUNBUFFERED"] if "PYTHONUNBUFFERED" in g else "", "")
 
 
+    def test_db_dirs_created_before_start(self):
+        """Render free: папки /data нет, без неё SQLite не открывает базу и бот падает."""
+        import tempfile
+        root = tempfile.mkdtemp()
+        env = {"PAZANDA_BOT_TOKEN": "1:p", "AGZS_BOT_TOKEN": "2:a", "RAILWAY_VOLUME_MOUNT_PATH": os.path.join(root, "data"), "RUN_ONLY": "agzs,pazanda"}
+        jobs = run_clients.specs(env)
+        self.assertEqual({n for n, _ in jobs}, {"agzs", "pazanda"})
+        run_clients.ensure_db_dirs(jobs)
+        self.assertTrue(os.path.isdir(os.path.join(root, "data")))
+        import sqlite3
+        for _, e in jobs:
+            sqlite3.connect(e["DB_PATH"]).close()
+
 if __name__ == "__main__":
     unittest.main()
