@@ -3,7 +3,8 @@ import io
 from pathlib import Path
 
 import calc
-import charts
+from lazy import Lazy
+charts = Lazy("charts")
 from calc import PAY_NAMES, fnum
 
 _fonts_ready = []

@@ -1,0 +1,9 @@
+# Лёгкий образ для бесплатного Render (512 МБ памяти): только Pazanda Chick и бухгалтерия АГЗС, без LibreOffice.
+FROM python:3.13-slim
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+RUN apt-get update && apt-get install -y --no-install-recommends fontconfig fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements-render.txt .
+RUN pip install -r requirements-render.txt
+COPY . .
+CMD ["python", "run_clients.py"]

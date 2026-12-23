@@ -3,7 +3,8 @@ import asyncio
 
 import calc
 import core
-import export
+from lazy import Lazy
+export = Lazy("export")
 from calc import PAY_NAMES, fnum
 from core import cfg
 

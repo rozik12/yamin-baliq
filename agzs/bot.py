@@ -14,9 +14,10 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BufferedInputFile, CallbackQuery, Message
 
 import calc
-import charts
+from lazy import Lazy
+charts = Lazy("charts")
 import core
-import export
+export = Lazy("export")
 import reports
 import texts
 import wizard

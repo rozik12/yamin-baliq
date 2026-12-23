@@ -67,8 +67,36 @@ def specs(env=None):
     return out
 
 
+def start_dbsync(jobs):
+    """DBSYNC=1: базы agzs и pazanda хранятся копией в Telegram (хостинг со стирающимся диском)."""
+    if os.environ.get("DBSYNC") != "1":
+        return []
+    import threading
+
+    import dbsync
+    items = []
+    for name, env in jobs:
+        if name not in ("agzs", "pazanda") or not env.get("DB_PATH") or not env.get("BOT_TOKEN"):
+            continue
+        owner = (env.get("ADMIN_IDS") if name == "agzs" else env.get("ADMIN_CHAT_ID")) or ""
+        chat = next((x for x in owner.replace(";", ",").split(",") if x.strip().lstrip("-").isdigit()), None)
+        if chat:
+            items.append(dbsync.Backup(name, env["DB_PATH"], env["BOT_TOKEN"], chat.strip()))
+    for b in items:
+        dbsync.restore(b.name, b.db_path, b.token, b.chat)
+
+    def loop():
+        while True:
+            time.sleep(int(os.environ.get("DBSYNC_EVERY", "300")))
+            for b in items:
+                b.run()
+    threading.Thread(target=loop, daemon=True).start()
+    return items
+
+
 def main():
     procs, stop = {}, False
+    backups = []
 
     def bye(*_):
         nonlocal stop
@@ -76,9 +104,15 @@ def main():
         for p in procs.values():
             p.terminate()
 
-    signal.signal(signal.SIGTERM, bye)
+    def bye_sync(*a):
+        for b in backups:
+            b.run()  # последняя копия перед остановкой
+        bye(*a)
+
+    signal.signal(signal.SIGTERM, bye_sync)
     signal.signal(signal.SIGINT, bye)
     jobs = specs()
+    backups.extend(start_dbsync(jobs))
     last = {}
     while not stop:
         for name, env in jobs:

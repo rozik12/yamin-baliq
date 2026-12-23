@@ -146,11 +146,11 @@ class Quick(unittest.TestCase):
         saved_shift(e)
         st = e.state(OWNER)
         run(quick.custom_ask(e.cb(OWNER, "cp:fin"), st))
-        m = e.msg(OWNER, "01.11 - 30.11")
+        m = e.msg(OWNER, "01.01 - 31.12")
         run(quick.custom_range(m, st))
         self.assertIn("Выручка", e.last_text(m))
         run(quick.custom_ask(e.cb(OWNER, "cp:pdf"), st))
-        m = e.msg(OWNER, "01.11 - 30.11")
+        m = e.msg(OWNER, "01.01 - 31.12")
         run(quick.custom_range(m, st))
         self.assertTrue(m.answer_document.called)
         doc = m.answer_document.call_args[0][0]
